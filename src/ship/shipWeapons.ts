@@ -56,14 +56,22 @@ const BULLET_VEL_INHERIT = 0.4;
 // judged against rocks in the world; inherited momentum would move that spot by
 // up to ±92px a beat depending on how the ship was flying — as wide as the blast
 // — and under the ship-pinned camera would make a mine thrown at full thrust hang
-// off the nose. With none, a bomb always lands where the sight aimed it.
+// off the nose. The sight still runs the launch velocity through shotPositionAt,
+// inherited part included, so it tracks the shell if this ever changes.
 export const shotVelInherit = (ship: Ship): number => (ship.bombActive ? 0 : BULLET_VEL_INHERIT);
 
+// Seconds a shot would need at its launch velocity to cover what it really covers
+// in `t`. A stock shot keeps its speed, so that's `t`; a bomb's whole velocity
+// (inherited part included) decays under BOMB_DRAG, as in Bullet.update, so it
+// approaches 1 / BOMB_DRAG — reached at t = Infinity, where the mine settles.
+export const shotFlightTime = (ship: Ship, t: number): number =>
+  ship.bombActive ? (1 - Math.exp(-BOMB_DRAG * t)) / BOMB_DRAG : t;
+
 // How far a shot has flown along its heading `t` seconds after leaving the muzzle,
-// before inherited ship velocity. Stock shots fly straight at bulletSpeed; a bomb
-// slows under BOMB_DRAG and settles bulletSpeed / BOMB_DRAG out. Every consumer of
-// "where is the shot after N beats" — the beat reticules, the aim circle, the
-// drift-aim distance reference — reads this so the sight matches the shell.
+// before inherited ship velocity. Every consumer of "where is the shot after N
+// beats" — the beat reticules, the aim circle, the drift-aim distance reference —
+// reads this so the sight matches the shell. (Kept apart from shotFlightTime so
+// the sim's drift-lock geometry rounds exactly as recorded replays expect.)
 export const shotTravel = (ship: Ship, t: number): number =>
   ship.bombActive
     ? (ship.bulletSpeed * (1 - Math.exp(-BOMB_DRAG * t))) / BOMB_DRAG
@@ -85,13 +93,20 @@ export const shotRayDir = (ship: Ship, headingOffset: number): Vec => {
 // trajectory both the fired shell and its sight follow.
 export const shotPositionAt = (ship: Ship, headingOffset: number, t: number): Vec => {
   const dir = fromAngle(ship.heading + headingOffset, 1);
-  const inherited = mul(ship.vel, shotVelInherit(ship) * t);
+  const inherited = mul(ship.vel, shotVelInherit(ship) * shotFlightTime(ship, t));
   return add(add(muzzleOf(ship, headingOffset), mul(dir, shotTravel(ship, t))), inherited);
 };
 
-// Bomb sights: one per beat would stack — by the third beat a settling mine has
-// barely moved (196 → 268 → 295px out), so the second sight already marks where
-// it rests, well inside its own blast ring.
+// Where a bomb thrown now at `headingOffset` comes to rest, if nothing knocks it
+// aside: bulletSpeed / BOMB_DRAG (310px) past the muzzle. The bomb's crosshair sits
+// here, since a mine left alone is blown wherever it settled.
+export const bombRestPosition = (ship: Ship, headingOffset: number): Vec =>
+  shotPositionAt(ship, headingOffset, Infinity);
+
+// Bomb beat slots, for the drift lock: a settling mine is 196px out on the first
+// beat and 268px on the second, and has barely moved after that (295, then 310 at
+// rest). Only the first is drawn — as the blast preview — and the crosshair marks
+// the resting spot (bombRestPosition) instead of any one beat.
 export const BOMB_SIGHT_SLOTS = 2;
 
 // A thrown mine still waiting for its detonating press. While one is live the
