@@ -49,7 +49,7 @@ export const teachShieldedHit = (game: Game, a: Asteroid, pos: Vec) => {
   showShieldedTip(game, pos);
 };
 
-// The "hit it on the beat" tip, restarted at the latest glance: the one still
+// The "hit on the beat" tip, restarted at the latest glance: the one still
 // on screen gives way, so a burst of off-beat fire shows one tip, not a stack.
 const showShieldedTip = (game: Game, pos: Vec) => {
   const tip = popupShielded(pos);

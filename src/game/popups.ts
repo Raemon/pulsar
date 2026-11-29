@@ -218,22 +218,18 @@ export const popupInsufficientDamage = (pos: Vec, hint: string): Popup => popupS
 }, { text: "INSUFFICIENT DAMAGE", font: "500 24px 'Space Grotesk', system-ui, sans-serif", fill: "#ff6a6a", shadow: "rgba(255, 90, 90, 0.85)", y: -11 },
 { text: hint, font: GLANCE_HINT_FONT, fill: GLANCE_HINT_FILL, shadow: GLANCE_HINT_SHADOW, y: 17 });
 
-// a beat-shield glance: the shield ate an off-beat hit, so the cyan hint line
-//   alone is the whole warning — no INSUFFICIENT DAMAGE headline.
-const SHIELDED_POPUP_LIFE = 4;
-export const popupShielded = (pos: Vec): Popup => ({
+// a beat-shield glance: SHIELDED headline over the cyan correction, staggered like
+//   the other two-line warnings but with the correction arriving sooner.
+const SHIELDED_LINE2_START = 0.5;
+export const popupShielded = (pos: Vec): Popup => popupStaggeredWarning({
   pos: { x: pos.x, y: pos.y - 18 },
   vel: { x: rand(-8, 8), y: -55 },
-  life: SHIELDED_POPUP_LIFE,
-  maxLife: SHIELDED_POPUP_LIFE,
-  text: "SHIELDED — HIT IT ON THE BEAT",
-  font: GLANCE_HINT_FONT,
-  fill: GLANCE_HINT_FILL,
-  shadowColor: GLANCE_HINT_SHADOW,
   decayX: 0.94, decayY: 0.94,
   popPeak: 0.4, popDuration: 0.15,
-  holdUntil: 0.55, fadeGain: 1.4,
-});
+  halfH: 28,
+}, { text: "SHIELDED", font: "500 24px 'Space Grotesk', system-ui, sans-serif", fill: GLANCE_HINT_FILL, shadow: GLANCE_HINT_SHADOW, y: -11 },
+{ text: "Hit on the beat", font: GLANCE_HINT_FONT, fill: GLANCE_HINT_FILL, shadow: GLANCE_HINT_SHADOW, y: 17 },
+SHIELDED_LINE2_START);
 
 // shared shape for the streak-bonus labels — sized/animated like DRIFT SHOT
 //   but each gets its own color so the three bonuses read distinctly.
