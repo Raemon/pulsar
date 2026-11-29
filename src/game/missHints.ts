@@ -18,27 +18,31 @@ export type ShotVolley = { live: number; touched: boolean };
 type MissHint = { id: string; unused: ControlAction[]; text: () => string };
 
 // In priority order; a tip applies when none of its controls were used in the streak.
-const OTHER_HINTS: MissHint[] = [
+const BASIC_HINTS: MissHint[] = [
   { id: "turn", unused: ["rotateLeft", "rotateRight"], text: () => "Turn to line up your shot" },
+  { id: "thrust", unused: ["thrust", "reverse"], text: () => "Use THRUST to get close and REVERSE to slow down" },
+];
+// Finer control, offered only once the pilot turned and thrust during the streak.
+const FINE_HINTS: MissHint[] = [
+  { id: "side", unused: ["sidePort", "sideStarboard"], text: () => "Use side thrusters to control your aim" },
   {
     id: "precise",
     unused: ["precisionTurn"],
     text: () => `Hold ${formatKey(getBindings().precisionTurn[0] ?? "control").toUpperCase()} to turn precisely`,
   },
-  { id: "thrust", unused: ["thrust", "reverse"], text: () => "Thrust in closer — far shots are harder to land" },
 ];
-// Last resort: only once every other tip's controls were used in the streak.
-const SIDE_HINT: MissHint = { id: "side", unused: ["sidePort", "sideStarboard"], text: () => "Use side thrusters to control your aim" };
-const MISS_HINTS: MissHint[] = [...OTHER_HINTS, SIDE_HINT];
+const MISS_HINTS: MissHint[] = [...BASIC_HINTS, ...FINE_HINTS];
 
 const noneUsed = (game: Game, h: MissHint): boolean => h.unused.every((a) => !game.missStreakControls.has(a));
+const firstDue = (game: Game, hints: MissHint[]): MissHint | undefined =>
+  hints.find((h) => !game.missHintsShown.has(h.id) && noneUsed(game, h));
 
 const pickMissHint = (game: Game): MissHint | undefined => {
-  const other = OTHER_HINTS.find((h) => !game.missHintsShown.has(h.id) && noneUsed(game, h));
-  if (other) return other;
-  const allOthersUsed = OTHER_HINTS.every((h) => !noneUsed(game, h));
-  return allOthersUsed && !game.missHintsShown.has(SIDE_HINT.id) && noneUsed(game, SIDE_HINT) ? SIDE_HINT : undefined;
+  const basic = firstDue(game, BASIC_HINTS);
+  if (basic) return basic;
+  return BASIC_HINTS.every((h) => !noneUsed(game, h)) ? firstDue(game, FINE_HINTS) : undefined;
 };
+
 const WATCHED_ACTIONS: ControlAction[] = [...new Set(MISS_HINTS.flatMap((h) => h.unused))];
 
 export const startVolley = (bullets: Bullet[]) => {
