@@ -2,7 +2,7 @@ import type { Game } from "../Game";
 import { toroidalDelta, cosmeticRand } from "../vec";
 import { rng } from "./rng";
 import { Asteroid, isBeatShieldKind } from "../Asteroid";
-import { pingBeatShield, showShieldedTip } from "./beatShield";
+import { pingBeatShield, teachShieldedHit } from "./beatShield";
 import { isVeteranPilot } from "./veteran";
 import { Alien } from "../Alien";
 import { Comet } from "../Comet";
@@ -157,7 +157,7 @@ const deflectBulletOff = (game: Game, b: Bullet, a: Asteroid, blockedDmg: number
   if (game.aimHintSuppressLossPopup) return;
   // Pilots still learning the beat get the shield tip on every off-beat hit.
   if (shielded && !isVeteranPilot()) {
-    showShieldedTip(game, b.pos);
+    teachShieldedHit(game, a, b.pos);
     return;
   }
   if (wasDriftShot ? !a.driftGlanceTipShown : !a.glanceTipShown) {

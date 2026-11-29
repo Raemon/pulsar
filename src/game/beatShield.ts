@@ -6,6 +6,7 @@ import { beatOffsetFor, beatWindow } from "./rhythmGate";
 import { emitBounceSparks } from "./particleBursts";
 import { popupShielded } from "./popups";
 import { isVeteranPilot } from "./veteran";
+import { registerBeatCubeOffBeatHit } from "./aimHint";
 
 // The beat-shield crystal's shield is down exactly when the rhythm gate's own
 // on-beat window is open (rhythmGate.isInBeatWindow on perceivedBeatTime), so
@@ -37,12 +38,20 @@ export const pingBeatShield = (game: Game, a: Asteroid, hitPos: Vec, byPlayerWea
   a.flashAmount = Math.max(a.flashAmount, 0.5);
   game.sound.play("tink", 0.7, a.pos);
   emitBounceSparks(game.particles, hitPos, { x: nx, y: ny }, a.hue, 0.5);
-  if (byPlayerWeapon && !isVeteranPilot() && !game.aimHintSuppressLossPopup) showShieldedTip(game, hitPos);
+  if (byPlayerWeapon && !game.aimHintSuppressLossPopup) teachShieldedHit(game, a, hitPos);
+};
+
+// A player's off-beat hit on a beat cube, for pilots still learning the beat: the
+// second one in a run points the aim hint at that cube; the rest show the shield tip.
+export const teachShieldedHit = (game: Game, a: Asteroid, pos: Vec) => {
+  if (isVeteranPilot()) return;
+  if (registerBeatCubeOffBeatHit(game, a)) return;
+  showShieldedTip(game, pos);
 };
 
 // The "hit it on the beat" tip, restarted at the latest glance: the one still
 // on screen gives way, so a burst of off-beat fire shows one tip, not a stack.
-export const showShieldedTip = (game: Game, pos: Vec) => {
+const showShieldedTip = (game: Game, pos: Vec) => {
   const tip = popupShielded(pos);
   game.popups = game.popups.filter((p) => p.text !== tip.text);
   game.popups.push(tip);

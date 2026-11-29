@@ -287,6 +287,9 @@ export class Game implements HudElements {
   // set for the duration of one hit judgement when the hint takes over, so the combo-loss
   //   path skips the popup it replaces.
   aimHintSuppressLossPopup = false;
+  // Off-beat hits on beat cubes this run; the second one points the aim hint at its cube.
+  beatCubeOffBeatHits = 0;
+  beatCubeAimHintShown = false;
   // combo x6 unlocks the first Pilot's Log vocal — fires once per run, gated by this flag.
   pilotLog1Unlocked = false;
   // combo x12 unlocks Entry 3 — same once-per-run gate, no HUD toast.

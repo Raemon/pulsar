@@ -104,7 +104,22 @@ export const updateAimHint = (game: Game, dt: number) => {
   if (hint.elapsed >= hint.duration || !game.asteroids.includes(hint.target)) game.aimHint = null;
 };
 
+// The second off-beat hit on a beat cube in a run points the same pulse and
+//   "Aim for the target. / Hit on the beat." at that cube's reticule. True when it took
+//   the hit over; a cube with no reticule to bloom around waits for the next hit.
+const BEAT_CUBE_HITS_BEFORE_HINT = 2;
+export const registerBeatCubeOffBeatHit = (game: Game, cube: Asteroid): boolean => {
+  game.beatCubeOffBeatHits += 1;
+  if (game.beatCubeOffBeatHits < BEAT_CUBE_HITS_BEFORE_HINT || game.beatCubeAimHintShown) return false;
+  if (game.aimHint || game.firstWaveHintStage !== 0 || !isLockable(cube)) return false;
+  startAimHint(game, cube);
+  game.beatCubeAimHintShown = true;
+  return true;
+};
+
 export const resetAimHint = (game: Game) => {
+  game.beatCubeOffBeatHits = 0;
+  game.beatCubeAimHintShown = false;
   game.aimHint = null;
   game.aimHintShown = false;
   game.aimHintSuppressLossPopup = false;
