@@ -253,8 +253,9 @@ export class Ship {
     superBoosted: boolean = false,
     hoverProbes: ReadonlyArray<ReticuleHoverProbe> = [],
     aimHint: AimHintRender | null = null,
+    bullets: ReadonlyArray<Bullet> = [],
   ) {
-    renderShipReticules(this, { trajectoryTracks: this.trajectoryTracks, hoverDotRings: this.hoverDotRingStates }, ctx, beatGrid, w, h, targets, beatTime, tutorialHighlight, sound, audioBeatTime, superBoosted, hoverProbes, aimHint);
+    renderShipReticules(this, { trajectoryTracks: this.trajectoryTracks, hoverDotRings: this.hoverDotRingStates }, ctx, beatGrid, w, h, targets, beatTime, tutorialHighlight, sound, audioBeatTime, superBoosted, hoverProbes, aimHint, bullets);
   }
 
   // How long ago the radar last had this target in its cone, in beat-time seconds; null if it

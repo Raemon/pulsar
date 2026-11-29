@@ -8,9 +8,9 @@ import {
   reticuleOverlapsAnyTarget,
   paintAimDiscs,
 } from "./aimDisc";
-import { prongOffsets, shotLife, shotTravel, shotFlightTime, shotVelInherit, shotPositionAt, bombRestPosition, BOMB_SIGHT_SLOTS } from "../shipWeapons";
+import { prongOffsets, shotLife, shotTravel, shotFlightTime, shotVelInherit, shotPositionAt, bombRestPosition, liveBombRestPosition, isLiveBomb, BOMB_SIGHT_SLOTS } from "../shipWeapons";
 import { BULLET_SIGHT_RADIUS_ON_BEAT } from "./trajectoryPreview";
-import { bulletCollisionRadius, BOMB_BLAST_RADIUS } from "../../Bullet";
+import { Bullet, bulletCollisionRadius, BOMB_BLAST_RADIUS } from "../../Bullet";
 import { toroidalDelta } from "./coneGeometry";
 
 // stationary hover probe — drives the same per-slot ring lock / hum stack as a moving target,
@@ -664,6 +664,7 @@ export const renderShipReticules = (
   hoverProbes: ReadonlyArray<ReticuleHoverProbe> = [],
   // once-a-run targeting lesson; null whenever no hint is live (game/aimHint.ts).
   aimHint: AimHintRender | null = null,
+  bullets: ReadonlyArray<Bullet> = [],
 ) => {
   if (!ship.alive) return;
   // The bullet sight (circular aim disc + trajectory previews + drift-hover) has no
@@ -730,8 +731,12 @@ export const renderShipReticules = (
     paintAimDiscs(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha, overlaps, onFirstBeatDot, tutorialHighlight, slot, beatStrike * cooldownDim);
   }
   if (ship.bombActive) {
-    for (const off of prongOffsets(ship.prongCount)) {
-      const rest = bombRestPosition(ship, off);
+    // Before the throw the mark rides the ship (where a throw from here settles);
+    // after it, each mark stays on its own mine's resting spot as the ship flies on.
+    const rests = ship.bombInPlay
+      ? bullets.filter(isLiveBomb).map(liveBombRestPosition)
+      : prongOffsets(ship.prongCount).map((off) => bombRestPosition(ship, off));
+    for (const rest of rests) {
       paintAimDiscs(ctx, wrapReticuleVec(rest, w, h), baseHitAlpha, reticuleOverlapsAnyTarget(rest, targets, w, h), false, tutorialHighlight, 1, beatStrike * cooldownDim);
     }
   }

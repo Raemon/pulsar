@@ -272,7 +272,7 @@ const paintForeground = (game: Game, targets: ReadonlyArray<ReticuleTarget>) => 
   // gold crystals are stationary (or near-stationary) "First Dot" probes — they need a direct
   // proximity pass since the trajectory walk skips speed<1 targets.
   if (!warping) {
-    game.ship.renderReticules(ctx, BEAT_GRID, game.w, game.h, targets, game.perceivedBeatTime, tutorialHighlight, game.sound, game.beatTime, superBoosted, game.gems, aimHintRender(game));
+    game.ship.renderReticules(ctx, BEAT_GRID, game.w, game.h, targets, game.perceivedBeatTime, tutorialHighlight, game.sound, game.beatTime, superBoosted, game.gems, aimHintRender(game), game.bullets);
     // Streak orbs orbit the primary "next-beat" reticule.
     const reticuleCenter = primaryReticulePosition(game.ship, BEAT_GRID, game.w, game.h, superBoosted);
     ctx.save();

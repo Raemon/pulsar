@@ -103,6 +103,11 @@ export const shotPositionAt = (ship: Ship, headingOffset: number, t: number): Ve
 export const bombRestPosition = (ship: Ship, headingOffset: number): Vec =>
   shotPositionAt(ship, headingOffset, Infinity);
 
+// Where a mine already in flight will settle, from its live state: drag carries it
+// vel / BOMB_DRAG further. Pinned to the world, so the ship flying on after the
+// throw doesn't drag the mark with it, and it follows the mine after a bounce.
+export const liveBombRestPosition = (b: Bullet): Vec => add(b.pos, mul(b.vel, 1 / BOMB_DRAG));
+
 // Bomb beat slots, for the drift lock: a settling mine is 196px out on the first
 // beat and 268px on the second, and has barely moved after that (295, then 310 at
 // rest). Only the first is drawn — as the blast preview — and the crosshair marks
