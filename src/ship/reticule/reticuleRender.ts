@@ -8,7 +8,7 @@ import {
   reticuleOverlapsAnyTarget,
   paintAimDiscs,
 } from "./aimDisc";
-import { prongOffsets, shotLife, shotTravel, shotVelInherit, shotPositionAt, BOMB_SIGHT_SLOTS } from "../shipWeapons";
+import { prongOffsets, shotLife, shotTravel, shotFlightTime, shotVelInherit, shotPositionAt, bombRestPosition, BOMB_SIGHT_SLOTS } from "../shipWeapons";
 import { BULLET_SIGHT_RADIUS_ON_BEAT } from "./trajectoryPreview";
 import { bulletCollisionRadius, BOMB_BLAST_RADIUS } from "../../Bullet";
 import { toroidalDelta } from "./coneGeometry";
@@ -259,7 +259,7 @@ const paintDriftLockHint = (ctx: CanvasRenderingContext2D, beatTime: number) => 
 // the aim circle = locus of shot positions at t=beatGrid over all headings. Single source
 // of truth so the reticule painter and the gameRender red-tint check agree on geometry.
 export const computeAimCircle = (ship: Ship, beatGrid: number) => ({
-  center: add(ship.pos, mul(ship.vel, shotVelInherit(ship) * beatGrid)),
+  center: add(ship.pos, mul(ship.vel, shotVelInherit(ship) * shotFlightTime(ship, beatGrid))),
   radius: ship.radius + 4 + shotTravel(ship, beatGrid),
 });
 
@@ -332,11 +332,10 @@ const hoverRingFullyBuilt = (elapsed: number): boolean =>
 const onBeatCollisionRadius = (superBoosted: boolean): number =>
   bulletCollisionRadius({ onBeat: true, superBoosted });
 
-// A bomb's sight also previews the blast: a dashed ring at BOMB_BLAST_RADIUS around
-// the first-beat slot, the same ring the shell itself will carry — anything inside
-// it is caught by a detonation on the next beat. Only the first: the later slots sit
-// close enough that their rings would overlap into one blob, and by then the
-// thrown mine is showing its own live ring.
+// A bomb's sight splits in two. The dashed ring at BOMB_BLAST_RADIUS sits on the
+// first-beat slot — the same ring the shell will carry, so anything inside it is
+// caught by a detonation on the next beat. The crosshair sits where the mine comes
+// to rest (bombRestPosition), which is where a later detonation lands.
 const BOMB_PREVIEW_DASH = [6, 6];
 const paintBombBlastPreview = (ctx: CanvasRenderingContext2D, pos: Vec, alpha: number) => {
   ctx.save();
@@ -724,8 +723,17 @@ export const renderShipReticules = (
       ? true
       : reticuleOverlapsAnyTarget(pos, targets, w, h);
     const slot = slotByPosIndex[i];
+    if (ship.bombActive) {
+      if (!ship.bombInPlay && slot === 1) paintBombBlastPreview(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha);
+      continue;
+    }
     paintAimDiscs(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha, overlaps, onFirstBeatDot, tutorialHighlight, slot, beatStrike * cooldownDim);
-    if (ship.bombActive && !ship.bombInPlay && slot === 1) paintBombBlastPreview(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha);
+  }
+  if (ship.bombActive) {
+    for (const off of prongOffsets(ship.prongCount)) {
+      const rest = bombRestPosition(ship, off);
+      paintAimDiscs(ctx, wrapReticuleVec(rest, w, h), baseHitAlpha, reticuleOverlapsAnyTarget(rest, targets, w, h), false, tutorialHighlight, 1, beatStrike * cooldownDim);
+    }
   }
   // each slot's ring uses the softer proximity halo (>0 anywhere in the dot glow ramp) so the
   // player gets feedback the moment the reticule grazes the visible circle, not just on strict
