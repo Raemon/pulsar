@@ -10,7 +10,8 @@ import { ENTITY_STATS } from "./entityConfig";
 // clear-glass twin whose four bevels lift apart along their seams, and a hot
 // core shows through the gaps — armour visibly off — then it shuts and goes
 // solid again. The cubes nest: the blue cube's core is the ruby its pieces are
-// made of, and a ruby piece cracks open on a core of molten gold. The instant is narrower than the judged window on purpose:
+// made of, a ruby piece cracks open on the gold of the last tier, and a gold piece
+// flashes white. The instant is narrower than the judged window on purpose:
 // it marks the beat itself, not the tolerance.
 // Reads the beatShieldPhase field tickBeatShields copies onto the rock.
 
@@ -25,10 +26,13 @@ const GLASS_HUE_SHIFT = -27;
 const LIGHT_X = -0.7, LIGHT_Y = -0.72;
 // How far each bevel lifts off the table at full open, as a fraction of the radius.
 const BEVEL_LIFT = 0.17;
-const FRAGMENT_CORE_HUE = 44;
 
-const coreHue = (a: Asteroid): number =>
-  a.kind === "beatShieldCrystal" ? ENTITY_STATS.beatShieldCrystalSmall!.hue! : FRAGMENT_CORE_HUE;
+// Each tier's core is the next tier's material; the gold tier's is white-hot.
+const coreColor = (a: Asteroid): { hue: number; sat: number } => {
+  if (a.kind === "beatShieldCrystal") return { hue: ENTITY_STATS.beatShieldCrystalSmall!.hue!, sat: 1 };
+  if (a.kind === "beatShieldCrystalSmall") return { hue: ENTITY_STATS.beatShieldCrystalTiny!.hue!, sat: 1 };
+  return { hue: a.hue, sat: 0 };
+};
 
 const glassSprites = new WeakMap<Asteroid, { canvas: HTMLCanvasElement; half: number }>();
 
@@ -142,19 +146,21 @@ const getGlassSprite = (a: Asteroid) => {
 // the four seams from the centre to each corner.
 const paintExposedCore = (ctx: CanvasRenderingContext2D, a: Asteroid, v: number) => {
   const R = a.radius;
-  const H = coreHue(a);
+  const { hue: H, sat } = coreColor(a);
+  const white = sat === 0;
   const fill = ctx.createRadialGradient(0, 0, R * 0.05, 0, 0, R * 1.1);
-  fill.addColorStop(0, `hsla(${H}, 95%, 52%, ${(0.95 * v).toFixed(3)})`);
-  fill.addColorStop(0.6, `hsla(${H + 4}, 90%, 30%, ${(0.8 * v).toFixed(3)})`);
-  fill.addColorStop(1, `hsla(${H + 8}, 90%, 15%, ${(0.6 * v).toFixed(3)})`);
+  fill.addColorStop(0, `hsla(${H}, ${95 * sat}%, ${white ? 96 : 52}%, ${(0.95 * v).toFixed(3)})`);
+  fill.addColorStop(0.6, `hsla(${H + 4}, ${90 * sat}%, ${white ? 80 : 30}%, ${(0.8 * v).toFixed(3)})`);
+  fill.addColorStop(1, `hsla(${H + 8}, ${90 * sat}%, ${white ? 60 : 15}%, ${(0.6 * v).toFixed(3)})`);
   ctx.fillStyle = fill;
   a.tracePath(ctx, 1);
   ctx.fill();
-  drawGlow(ctx, 0, 0, R * 0.55, H, 0.6 * v);
+  if (white) drawGlow(ctx, 0, 0, R * 1.6, 0, 0.7 * v, true);
+  else drawGlow(ctx, 0, 0, R * 0.55, H, 0.6 * v);
   drawGlow(ctx, 0, 0, R * 0.25, 0, 0.6 * v, true);
   ctx.globalAlpha = 1;
   ctx.lineCap = "round";
-  ctx.strokeStyle = `hsla(${H}, 100%, 78%, ${(0.8 * v).toFixed(3)})`;
+  ctx.strokeStyle = `hsla(${H}, ${100 * sat}%, ${white ? 98 : 78}%, ${(0.8 * v).toFixed(3)})`;
   ctx.lineWidth = Math.max(1, R * 0.05);
   ctx.beginPath();
   for (let k = 0; k < 4; k++) {

@@ -91,7 +91,7 @@ export const hitSoundFor = (
   // gem, so a noise explosion would feel wrong. Large parent + small frags
   // each get their own size-scaled shatter.
   if (a.kind === "solidCrystal" || a.kind === "beatShieldCrystal") return "crystalShatterLarge";
-  if (a.kind === "solidCrystalSmall" || a.kind === "beatShieldCrystalSmall" || a.kind === "superBassCrystal") return "crystalShatterSmall";
+  if (a.kind === "solidCrystalSmall" || a.kind === "beatShieldCrystalSmall" || a.kind === "beatShieldCrystalTiny" || a.kind === "superBassCrystal") return "crystalShatterSmall";
   // gold gem is a big cut-crystal body; its shards shatter small.
   if (isBurstGem(a.kind)) return "crystalShatterLarge";
   // A cathedral glass shard is still lit stained glass — it rings/shatters

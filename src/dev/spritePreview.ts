@@ -84,6 +84,7 @@ const SIZES_FOR: Partial<Record<AsteroidKind, AsteroidSize[]>> = {
   solidCrystalSmall: ["small"],
   beatShieldCrystal: ["medium"],
   beatShieldCrystalSmall: ["small"],
+  beatShieldCrystalTiny: ["small"],
   burstGemMedium: ["medium"],
   burstGemBig: ["large"],
   metalChunk: ["medium"],
@@ -101,7 +102,7 @@ const SIZES_FOR: Partial<Record<AsteroidKind, AsteroidSize[]>> = {
 // Grouped so the page reads as a contact sheet of the game's material families
 // rather than one flat wall of rocks.
 const ASTEROID_GROUPS: { group: string; kinds: AsteroidKind[] }[] = [
-  { group: "Rock", kinds: ["normal", "asteroidWithGem", "solidCrystal", "solidCrystalSmall", "beatShieldCrystal", "beatShieldCrystalSmall"] },
+  { group: "Rock", kinds: ["normal", "asteroidWithGem", "solidCrystal", "solidCrystalSmall", "beatShieldCrystal", "beatShieldCrystalSmall", "beatShieldCrystalTiny"] },
   { group: "Bassteroid", kinds: ["bassA", "bassB", "bassC", "bassD"] },
   { group: "Phased", kinds: ["citadel", "warble"] },
   { group: "Cathedral", kinds: ["bell", "cathedralKeystone", "glassShard", "columnDrum", "rubbleBlock", "chime"] },

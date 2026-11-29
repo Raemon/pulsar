@@ -719,7 +719,7 @@ export const ENTITY_STATS: Partial<Record<AsteroidKind, EntityStats>> = {
   beatShieldCrystal: {
     hp: 1,
     score: 450,
-    radius: 30,
+    radius: 45,
     hue: 222,
     damageReduction: 3,
     outlineSamples: 16,
@@ -728,7 +728,18 @@ export const ENTITY_STATS: Partial<Record<AsteroidKind, EntityStats>> = {
   beatShieldCrystalSmall: {
     hp: 1,
     score: 225,
+    radius: 24,
     hue: 354,
+    damageReduction: 3,
+    outlineSamples: 16,
+  },
+  // Gold: the last, smallest tier — what the ruby shows when it cracks open. Its
+  // own core is white-hot, so it flashes white on the beat.
+  beatShieldCrystalTiny: {
+    hp: 1,
+    score: 110,
+    radius: 15,
+    hue: 46,
     damageReduction: 3,
     outlineSamples: 16,
   },

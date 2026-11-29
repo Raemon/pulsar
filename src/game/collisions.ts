@@ -1,8 +1,9 @@
 import type { Game } from "../Game";
 import { toroidalDelta, cosmeticRand } from "../vec";
 import { rng } from "./rng";
-import { Asteroid } from "../Asteroid";
-import { pingBeatShield } from "./beatShield";
+import { Asteroid, isBeatShieldKind } from "../Asteroid";
+import { pingBeatShield, showShieldedTip } from "./beatShield";
+import { isVeteranPilot } from "./veteran";
 import { Alien } from "../Alien";
 import { Comet } from "../Comet";
 import { Bullet, BULLET_DAMAGE_BEAT_BOOSTED } from "../Bullet";
@@ -154,6 +155,11 @@ const deflectBulletOff = (game: Game, b: Bullet, a: Asteroid, blockedDmg: number
   // One hit shows one warning: if the aim hint just took this hit over, the
   // tip stays unshown and waits for the next glance.
   if (game.aimHintSuppressLossPopup) return;
+  // Pilots still learning the beat get the shield tip on every off-beat hit.
+  if (shielded && !isVeteranPilot()) {
+    showShieldedTip(game, b.pos);
+    return;
+  }
   if (wasDriftShot ? !a.driftGlanceTipShown : !a.glanceTipShown) {
     a.glanceTipShown = true;
     if (wasDriftShot) a.driftGlanceTipShown = true;
@@ -269,8 +275,9 @@ const nearestShipImage = (game: Game, pos: { x: number; y: number }) => {
 // encapsulates the in-place splice when a ram kills, so the outer loop stays a simple sweep.
 const handleSingleShipAsteroidImpact = (game: Game, a: Asteroid, asteroidIdx: number) => {
   const ramDamage = 4;
-  // Contact has no fire time, so a ram is on-beat if it lands in a beat window.
-  const shielded = a.beatShieldBlocks(isInBeatWindow(game, game.perceivedBeatTime));
+  // A beat cube's shield never drops for the ship: ramming one never breaks it,
+  // on the beat or off. Every other kind takes the ram damage.
+  const shielded = isBeatShieldKind(a.kind);
   const { killed } = shielded ? { killed: false } : a.applyDamage(ramDamage, false, game.ship.pos);
   if (killed) {
     const children = onAsteroidKilledByRam(game, a, game.ship.vel);

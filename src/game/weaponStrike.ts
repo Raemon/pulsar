@@ -110,7 +110,7 @@ const strikeAsteroid = (game: Game, a: Asteroid, s: Strike): StrikeTarget[] => {
   // s.onBeat is the weapon's own rule: a beam must be fired and land on-beat,
   // a bomb blast goes off on the detonating press.
   if (a.beatShieldBlocks(s.onBeat)) {
-    pingBeatShield(game, a, s.shot.pos);
+    pingBeatShield(game, a, s.shot.pos, true);
     return [a];
   }
   const { killed, bounced } = a.applyDamage(s.damage, false, s.shot.pos);

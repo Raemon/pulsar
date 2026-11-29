@@ -169,15 +169,16 @@ export type AsteroidSize = "huge" | "large" | "medium" | "small";
 // that is shielded — immune to everything — outside the beat window. It thins
 // to near-clear glass for an instant on each beat to mark that fragility. Only
 // an on-beat hit (fired and landed inside the window) reaches its armour. It breaks into
-// 2 "beatShieldCrystalSmall" pieces with the same shield; smalls don't split.
+// 2 ruby "beatShieldCrystalSmall" pieces with the same shield, and each of those
+// into 2 gold "beatShieldCrystalTiny" pieces that don't split.
 // game/beatShield.ts owns the shield state renderers read.
-export type AsteroidKind = "normal" | "bassA" | "bassB" | "bassC" | "bassD" | "chime" | "bell" | "warble" | "citadel" | "boss" | "bossHemisphere" | "bossEye" | "bossPlate" | "bossIrisShard" | "bossEmber" | "sepulchre" | "pallbearer" | "asteroidWithGem" | "burstGemMedium" | "burstGemBig" | "solidCrystal" | "solidCrystalSmall" | "glassPrison" | "bigGlassPrison" | "wraith" | "cathedralKeystone" | "glassShard" | "columnDrum" | "rubbleBlock" | "torus" | "torusArc" | "torusChunk" | "metalChunk" | "metalShard" | "superBassCrystal" | "beatShieldCrystal" | "beatShieldCrystalSmall";
+export type AsteroidKind = "normal" | "bassA" | "bassB" | "bassC" | "bassD" | "chime" | "bell" | "warble" | "citadel" | "boss" | "bossHemisphere" | "bossEye" | "bossPlate" | "bossIrisShard" | "bossEmber" | "sepulchre" | "pallbearer" | "asteroidWithGem" | "burstGemMedium" | "burstGemBig" | "solidCrystal" | "solidCrystalSmall" | "glassPrison" | "bigGlassPrison" | "wraith" | "cathedralKeystone" | "glassShard" | "columnDrum" | "rubbleBlock" | "torus" | "torusArc" | "torusChunk" | "metalChunk" | "metalShard" | "superBassCrystal" | "beatShieldCrystal" | "beatShieldCrystalSmall" | "beatShieldCrystalTiny";
 
 // The beat cube's flat table face, as a fraction of its half-side.
 export const BEAT_CUBE_TABLE = 0.55;
 
 export const isBeatShieldKind = (kind: AsteroidKind): boolean =>
-  kind === "beatShieldCrystal" || kind === "beatShieldCrystalSmall";
+  kind === "beatShieldCrystal" || kind === "beatShieldCrystalSmall" || kind === "beatShieldCrystalTiny";
 
 // Phased kinds share the ghost render path and phase drone. bassClock drives
 // the warble's cosine and the citadel/bearer's longer square cycles.
@@ -1154,6 +1155,7 @@ const fragmentsScore = (kind: AsteroidKind, size: AsteroidSize, splitLevel: numb
   if (kind === "metalChunk") return 2 * whole("metalShard", "small") + whole("superBassCrystal", "small");
   if (kind === "solidCrystal") return 2 * whole("solidCrystalSmall", "small");
   if (kind === "beatShieldCrystal") return 2 * whole("beatShieldCrystalSmall", "small");
+  if (kind === "beatShieldCrystalSmall") return 2 * whole("beatShieldCrystalTiny", "small");
   if (kind === "bell") {
     return sum(
       size === "large" ? ["glassShard", "cathedralKeystone", "columnDrum", "rubbleBlock"]
@@ -1169,7 +1171,7 @@ const fragmentsScore = (kind: AsteroidKind, size: AsteroidSize, splitLevel: numb
   }
   if (
     kind === "wraith" || kind === "torusChunk" || kind === "superBassCrystal" || kind === "metalShard"
-    || kind === "solidCrystalSmall" || kind === "beatShieldCrystalSmall" || kind === "bossPlate" || kind === "bossIrisShard" || kind === "bossEmber"
+    || kind === "solidCrystalSmall" || kind === "beatShieldCrystalTiny" || kind === "bossPlate" || kind === "bossIrisShard" || kind === "bossEmber"
     || isBurstGem(kind) || CATHEDRAL_DEBRIS_KINDS.includes(kind) || size === "small"
   ) return 0;
   // splitRegular, at its larger recipe where it rolls one: a gem-bearing large
@@ -5816,10 +5818,14 @@ export class Asteroid {
       return fragmentList;
     }
     if (this.kind === "solidCrystalSmall") return [];
-    // Beat-shield crystal: same 2-piece forward fan as the solid crystal, but
+    // Blue and ruby beat cubes: same 2-piece forward fan as the solid crystal, but
     // the pieces stay heavy and slow — parent speed plus a small kick, no fast
     // shard burst — and keep the beat shield.
-    if (this.kind === "beatShieldCrystal") {
+    const beatCubePiece: AsteroidKind | null =
+      this.kind === "beatShieldCrystal" ? "beatShieldCrystalSmall"
+      : this.kind === "beatShieldCrystalSmall" ? "beatShieldCrystalTiny"
+      : null;
+    if (beatCubePiece) {
       const baseAngle = impactDir
         ? Math.atan2(impactDir.y, impactDir.x)
         : Math.atan2(this.vel.y, this.vel.x);
@@ -5835,14 +5841,14 @@ export class Asteroid {
           y: this.pos.y + Math.sin(childAngle) * ejectDist,
         };
         const speedMag = parentSpeed + rand(kickLo, kickHi);
-        // Own (ruby) hue, not the parent's blue: the pieces are what was inside it.
-        const child = new Asteroid(childPos, fromAngle(childAngle, speedMag), "small", undefined, "beatShieldCrystalSmall");
+        // Own hue, not the parent's: the pieces are what was inside it.
+        const child = new Asteroid(childPos, fromAngle(childAngle, speedMag), "small", undefined, beatCubePiece);
         child.rotSpeed = rand(0.6, 1.2) * (rng() < 0.5 ? -1 : 1);
         fragmentList.push(child);
       }
       return fragmentList;
     }
-    if (this.kind === "beatShieldCrystalSmall") return [];
+    if (this.kind === "beatShieldCrystalTiny") return [];
     // Burst gem: emits no asteroid fragments. Its whole payout is a fan of
     // fast-flying Gem pickups, spawned in killEffects (which has the gem array
     // and the killing-shot direction).

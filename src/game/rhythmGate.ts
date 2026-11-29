@@ -4,6 +4,7 @@ import { BEAT_GRID, BEAT_WINDOW, DEBUG_BEAT_TIMING } from "./rhythmConstants";
 import { syncComboHud } from "./hud";
 import { popupBeatDebug, popupComboLost } from "./popups";
 import { resetStreak } from "./streakBurst";
+import { isVeteranPilot } from "./veteran";
 
 export const beatWindow = (_game: Game): number => {
   return BEAT_WINDOW;
@@ -74,7 +75,7 @@ export const spawnBeatDebugPopup = (game: Game, pos: Vec, time: number, prefix: 
   game.popups.push(popupBeatDebug(pos, prefix, onBeat, offsetMs));
 };
 
-// only meaningful losses (combo ≥2 → 0) fire wrrr + red halo; primed-only loss is too noisy.
+// only meaningful losses (combo ≥2 → 0) fire wrrr + red halo; primed-only loss is too noisy for those.
 //   sourcePos anchors the popup at whatever caused the break (ship fire / target hit).
 export const loseCombo = (game: Game, sourcePos?: Vec, reason: "fire" | "hit" = "fire") => {
   if (game.beatCombo === 0) return;
@@ -91,12 +92,17 @@ export const loseCombo = (game: Game, sourcePos?: Vec, reason: "fire" | "hit" = 
   game.lastRhythmHitPos = null;
   // a broken combo also ends any same-interval streak — the ring clears.
   resetStreak(game);
+  // Pilots still learning the beat (not yet veterans) see the correction on every
+  //   loss, even a primed-only one; veterans only on their first loss and with a halo up.
+  const learning = !isVeteranPilot();
   if (wasMeaningful) {
     // sharper sour wrrr for a mistimed press, deflating wrrr for an off-beat hit.
     game.sound.play(reason === "fire" ? "comboLostFire" : "comboLost");
     game.ship.comboLossFlash = 1;
+  }
+  if (wasMeaningful || learning) {
     // aimHint.ts has already taken over this miss with its own pulse + correction text.
-    if (sourcePos && !game.aimHintSuppressLossPopup && (!game.hasLostComboEver || haloActive)) {
+    if (sourcePos && !game.aimHintSuppressLossPopup && (learning || !game.hasLostComboEver || haloActive)) {
       // the hit was judged against perceivedBeatTime at the moment of impact (see
       //   collisions.ts), so the signed offset here is the same one the gate rejected:
       //   before the beat = too early, after it = too late. Only hits show it.
@@ -105,7 +111,7 @@ export const loseCombo = (game: Game, sourcePos?: Vec, reason: "fire" | "hit" = 
       const timing = offset < -halfWindow ? "early" : offset > halfWindow ? "late" : undefined;
       game.popups.push(popupComboLost(sourcePos, reason, timing));
     }
-    game.hasLostComboEver = true;
+    if (wasMeaningful) game.hasLostComboEver = true;
   }
   rebaseBeatEval(game);
   syncComboHud(game);
