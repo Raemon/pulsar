@@ -22,6 +22,12 @@ import { syncHud } from "./hud";
 //   reaching frame N means stepping the sim from frame 0. The reel pays that
 //   under a blackout veil, in small per-tick slices, so the title screen never
 //   drops a frame while it catches up.
+//
+// Except for the opener. The first clip of a reel opens at frame 0 of its run,
+//   so there is nothing to catch up to: footage is on screen as soon as the
+//   replay has downloaded, instead of after a seek that can take seconds for a
+//   chain deep into a long run. Later clips seek while the screen is dark
+//   between clips anyway, so they keep the chain-only window.
 
 // Rhythm floor for a run to be worth showing. Below this the "chain" is a
 //   couple of lucky hits rather than a groove.
@@ -48,9 +54,6 @@ const CLIP_FLOOR_SECONDS = 2.5;
 const CLIP_TAIL_SECONDS = 1.5;
 // Veil crossfade, matched by the #reel-veil CSS transition.
 const FADE_MS = 650;
-// Quiet beat on the plain title before the first clip, so a first-time visitor
-//   has read the title before the screen fades under them.
-const FIRST_CLIP_DELAY_MS = 4500;
 // Beat of plain title between clips when the next one isn't loaded yet.
 const IDLE_RETRY_MS = 1200;
 // Per-tick slice of the catch-up re-sim. Nothing but a static title is being
@@ -114,6 +117,9 @@ type TitleReel = {
   //   not be what fades back in when the plain title returns.
   hud: { score: number; wave: number; lives: number } | null;
   loading: boolean;
+  // The next clip loaded will be the reel's first: windowed from frame 0 so it
+  //   needs no catch-up seek.
+  openerPending: boolean;
   candidates: HighscoreRow[] | null;
   recentIds: number[];
   // Runs that can't be shown: no chain worth cutting, or a chain too deep into
@@ -157,6 +163,20 @@ const veilEl = (): HTMLElement | null => document.getElementById("reel-veil");
 const captionEl = (): HTMLElement | null => document.getElementById("reel-caption");
 
 const setVeilOpaque = (opaque: boolean) => veilEl()?.classList.toggle("opaque", opaque);
+
+const isVeilOpaque = (): boolean => veilEl()?.classList.contains("opaque") ?? false;
+
+// Cover the title world at once, without the crossfade: on a fresh page load
+//   there is nothing on screen worth fading from, and the plain title world
+//   flashing up for a moment before the first clip reads as a false start.
+const coverInstantly = () => {
+  const veil = veilEl();
+  if (!veil) return;
+  veil.style.transition = "none";
+  veil.classList.add("opaque");
+  void veil.offsetWidth;
+  veil.style.transition = "";
+};
 
 // `reel-visible` is the backdrop's "gameplay is actually on screen" state: it
 //   re-balances the overlay for a moving background. It is NOT the inverse of
@@ -243,12 +263,21 @@ const sampleCandidate = (reel: TitleReel): HighscoreRow | null => {
 //   rhythm, through the climb, to a beat past the break — with a pre-roll in
 //   front if the chain alone is too brief to be worth the cut. Null when the
 //   recording carries no readable chain, or there isn't enough of it to show.
-const clipFromPayload = (row: HighscoreRow, payload: ReplayPayload): LoadedClip | null => {
+//
+//   An opener starts at frame 0 instead, so it plays with no seek at all, and
+//   runs from the launch through to the chain (the same ceiling, counted from
+//   the launch).
+const clipFromPayload = (row: HighscoreRow, payload: ReplayPayload, opener: boolean): LoadedClip | null => {
   const chain = pickLongestChain(payload);
   if (!chain) return null;
   const total = payload.frames.length;
   const chainStart = Math.min(chain.startFrame, total);
   const tailEnd = frameSecondsAfter(payload, chain.endFrame, CLIP_TAIL_SECONDS);
+  if (opener) {
+    const end = Math.min(Math.max(tailEnd, 0), frameSecondsAfter(payload, 0, CLIP_MAX_SECONDS), total);
+    if (secondsBetweenFrames(payload, 0, end) < CLIP_FLOOR_SECONDS) return null;
+    return { row, payload, start: 0, end };
+  }
   const capped = frameSecondsAfter(payload, chainStart, CLIP_MAX_SECONDS);
   const end = Math.min(Math.max(tailEnd, 0), capped, total);
   if (end <= chainStart) return null;
@@ -315,7 +344,7 @@ const loadNextClip = (game: Game) => {
         if (reel.candidates.length > 0) reelNote("every run on the board has been tried — stopping.");
         return;
       }
-      const clip = clipFromPayload(row, await decodeReplay(await fetchReplay(row.id)));
+      const clip = clipFromPayload(row, await decodeReplay(await fetchReplay(row.id)), reel.openerPending);
       if (!stillMine()) return;
       if (!clip) {
         retireRun(reel, row.id);
@@ -323,6 +352,7 @@ const loadNextClip = (game: Game) => {
         return;
       }
       rememberShown(reel, row.id);
+      reel.openerPending = false;
       reel.next = clip;
       reel.failures = 0;
     } catch (err) {
@@ -370,23 +400,30 @@ const releaseRunChrome = (game: Game) => {
   syncHud(game);
 };
 
+// Only the reel that starts with the page covers the title world instantly;
+//   one starting later (back from a run, out of the calibrator) fades as usual.
+let pageFresh = true;
+
 // Begin the reel on the title screen. Safe to call repeatedly; the first call
 //   wins until stopTitleReel.
 export const startTitleReel = (game: Game) => {
   if (game.titleReel) return;
   lastNote = "looking for a run to play";
+  const fresh = pageFresh;
+  pageFresh = false;
   if (prefersReducedMotion()) { reelNote("skipped: the browser asks for reduced motion."); return; }
   if (viewportTooNarrow()) { reelNote("skipped: a 16:9 clip has nowhere to go in a portrait window."); return; }
   generationCounter += 1;
   game.titleReel = {
     phase: "idle",
-    until: performance.now() + FIRST_CLIP_DELAY_MS,
+    until: performance.now(),
     clip: null,
     next: null,
     seekMs: 0,
     seekTickedAt: 0,
     hud: null,
     loading: false,
+    openerPending: true,
     candidates: null,
     recentIds: [],
     unusableIds: [],
@@ -396,7 +433,12 @@ export const startTitleReel = (game: Game) => {
     stalled: false,
     generation: generationCounter,
   };
-  clearReelBackdrop();
+  // Dark from the start, so the first frame of footage fades in over the title
+  //   rather than the title world fading out first. A reel that gives up hands
+  //   the plain title back (see the idle phase).
+  setClipOnScreen(false);
+  if (fresh) coverInstantly();
+  else setVeilOpaque(true);
   hideCaption();
   loadNextClip(game);
 };
@@ -553,7 +595,7 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
     // Nothing more is coming, so the plain title is the whole screen from here:
     //   it gets its HUD back rather than keeping it hidden for clips that won't
     //   arrive.
-    if (reel.stalled) { releaseRunChrome(game); return; }
+    if (reel.stalled) { setVeilOpaque(false); releaseRunChrome(game); return; }
     if (!reel.next) loadNextClip(game);
     if (now < reel.until || !reel.next) return;
     reel.clip = reel.next;
@@ -563,6 +605,8 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
     //   hints) fades out with the first blackout and stays away until the reel
     //   stops, instead of flashing a stranger's score between clips.
     document.body.classList.add("reel-active");
+    // Already dark (the reel's start): no fade to wait out.
+    if (isVeilOpaque()) { beginClip(game, reel); return; }
     setVeilOpaque(true);
     reel.phase = "blackout";
     reel.until = now + FADE_MS;
