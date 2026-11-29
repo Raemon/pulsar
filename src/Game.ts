@@ -37,6 +37,7 @@ import { HighlightTimeline } from "./game/highlightTimeline";
 import type { WaveTransition } from "./game/waveTransition";
 import type { BeatCue } from "./game/beatCues";
 import type { AimHint } from "./game/aimHint";
+import type { ControlAction } from "./game/controlBindings";
 import { WaveEventSchedule, newWaveEventSchedule } from "./game/waveEvents";
 import { HudElements, bindHudElements } from "./game/hud";
 import { showTitle, toggleMute, applyVolume, abortMission, setFirstWaveHintStage, triggerOverlayStart, openBeatCalibrator, finishCalibrationIntro, advanceIntroOverlay, unfreezeIntroWorld, togglePause, exitReplay } from "./game/lifecycle";
@@ -290,6 +291,13 @@ export class Game implements HudElements {
   // Off-beat hits on beat cubes this run; the second one points the aim hint at its cube.
   beatCubeOffBeatHits = 0;
   beatCubeAimHintShown = false;
+  // The beat cube the aim hint last pointed at; no new beat-cube hint while it lives.
+  beatCubeAimTarget: Asteroid | null = null;
+  // Miss tips (game/missHints.ts): fire presses in a row that touched nothing, the
+  //   controls used across them, and the tips already shown this run.
+  missStreak = 0;
+  missStreakControls = new Set<ControlAction>();
+  missHintsShown = new Set<string>();
   // combo x6 unlocks the first Pilot's Log vocal — fires once per run, gated by this flag.
   pilotLog1Unlocked = false;
   // combo x12 unlocks Entry 3 — same once-per-run gate, no HUD toast.

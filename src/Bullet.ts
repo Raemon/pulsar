@@ -1,3 +1,4 @@
+import type { ShotVolley } from "./game/missHints";
 import { Vec, wrapMut, TAU } from "./vec";
 import { drawGlow } from "./glow";
 import { tickWarpRipples, type WarpRipple } from "./game/warpCannon";
@@ -90,6 +91,8 @@ export class Bullet {
   // and is read by Game on collision to apply the combo score multiplier.
   // Also bumps the damage from BULLET_DAMAGE_BASE to BULLET_DAMAGE_BEAT.
   onBeat = false;
+  // The fire press this shell belongs to, until it resolves (game/missHints.ts).
+  volley: ShotVolley | null = null;
   // True when this on-beat bullet was fired while the yellow combo halo was
   // up (combo ≥ 4). Renders yellow instead of blue and deals 2× the on-beat
   // damage so the gold-tier streak feels lethal as well as visible.

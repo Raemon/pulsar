@@ -47,6 +47,7 @@ import { tickTitleReel } from "./titleReel";
 import { snapshotShipKill } from "./killSnapshot";
 import { updatePopups, popupDriftBonus, popupDriftCombo } from "./popups";
 import { updateAimHint } from "./aimHint";
+import { tickMissHints } from "./missHints";
 import { updateBassLightnings } from "./bassLightning";
 import { updateDriftBursts } from "./driftBurst";
 import { updateInkClouds } from "./inkCloud";
@@ -1250,6 +1251,7 @@ const tickWorldEntities = (game: Game, _dt: number, musicDt: number) => {
   tickWraiths(game, musicDt);
   for (const b of game.bullets) b.update(musicDt, game.w, game.h);
   tickBulletReticuleCrossings(game);
+  tickMissHints(game);
   compactInPlace(game.bullets, (b) => b.life > 0);
   for (const l of game.lasers) l.update(musicDt, game);
   compactInPlace(game.lasers, (l) => l.alive);

@@ -752,3 +752,30 @@ export const popupSideEnginesPickup = (pos: Vec): Popup => {
     },
   };
 };
+
+// A miss-streak tip (game/missHints.ts): rides above the ship, blinks a few times
+//   to catch the eye, then holds and fades like the shield tip.
+const MISS_HINT_LIFE = 4.5;
+const MISS_HINT_BLINK_SEC = 1.2;
+const MISS_HINT_BLINK_PERIOD = 0.3;
+export const popupMissHint = (ship: { pos: Vec }, text: string): Popup => ({
+  pos: { x: ship.pos.x, y: ship.pos.y - 70 },
+  vel: { x: 0, y: 0 },
+  life: MISS_HINT_LIFE,
+  maxLife: MISS_HINT_LIFE,
+  text,
+  font: "600 22px 'Space Grotesk', system-ui, sans-serif",
+  fill: "#fff3b0",
+  shadowColor: "rgba(255, 225, 120, 0.9)",
+  decayX: 1, decayY: 1,
+  popPeak: 0.3, popDuration: 0.15,
+  holdUntil: 0.55, fadeGain: 1.4,
+  follow: ship,
+  followOffset: { x: 0, y: -70 },
+  draw: (ctx, p, alpha) => {
+    const age = p.maxLife - p.life;
+    const blinkOff = age < MISS_HINT_BLINK_SEC && Math.floor(age / (MISS_HINT_BLINK_PERIOD / 2)) % 2 === 1;
+    ctx.globalAlpha = alpha * (blinkOff ? 0.2 : 1);
+    ctx.fillText(p.text, 0, 0);
+  },
+});

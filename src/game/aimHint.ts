@@ -107,19 +107,33 @@ export const updateAimHint = (game: Game, dt: number) => {
 // The second off-beat hit on a beat cube in a run points the same pulse and
 //   "Aim for the target. / Hit on the beat." at that cube's reticule. True when it took
 //   the hit over; a cube with no reticule to bloom around waits for the next hit.
+//   Through EARLY_PIECE_HINT_WAVES the same lesson repeats on every split piece: each
+//   one's first off-beat hit shows the shield tip, its second points the hint at it.
+//   Only one cube is a hint target at a time — a new one waits until it's destroyed.
 const BEAT_CUBE_HITS_BEFORE_HINT = 2;
+const EARLY_PIECE_HINT_WAVES = 3;
 export const registerBeatCubeOffBeatHit = (game: Game, cube: Asteroid): boolean => {
   game.beatCubeOffBeatHits += 1;
-  if (game.beatCubeOffBeatHits < BEAT_CUBE_HITS_BEFORE_HINT || game.beatCubeAimHintShown) return false;
+  cube.offBeatHits += 1;
+  const isEarlyPiece = cube.kind !== "beatShieldCrystal" && game.wave <= EARLY_PIECE_HINT_WAVES;
+  const due = isEarlyPiece
+    ? cube.offBeatHits >= BEAT_CUBE_HITS_BEFORE_HINT && !cube.aimHinted
+    : game.beatCubeOffBeatHits >= BEAT_CUBE_HITS_BEFORE_HINT && !game.beatCubeAimHintShown;
+  if (!due) return false;
+  const target = game.beatCubeAimTarget;
+  if (target && game.asteroids.includes(target)) return false;
   if (game.aimHint || game.firstWaveHintStage !== 0 || !isLockable(cube)) return false;
   startAimHint(game, cube);
   game.beatCubeAimHintShown = true;
+  game.beatCubeAimTarget = cube;
+  cube.aimHinted = true;
   return true;
 };
 
 export const resetAimHint = (game: Game) => {
   game.beatCubeOffBeatHits = 0;
   game.beatCubeAimHintShown = false;
+  game.beatCubeAimTarget = null;
   game.aimHint = null;
   game.aimHintShown = false;
   game.aimHintSuppressLossPopup = false;

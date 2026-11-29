@@ -23,6 +23,7 @@ import { syncHud } from "./hud";
 import { emitShieldPop, emitCanisterPickup, emitCanisterPop, emitGemPickup, emitFuelOrbPickup, emitBounceSparks, emitAlienBulletPop } from "./particleBursts";
 import { popupPickup, popupScore, popupSideEnginesPickup, popupLaserShotPickup, popupInsufficientDamage, popupShielded } from "./popups";
 import { registerFiredOnBeatMiss } from "./aimHint";
+import { markBulletTouched } from "./missHints";
 import { beatsAwayAtHit } from "./rhythmBonus";
 import {
   applyHitToCombo,
@@ -81,7 +82,10 @@ const findFirstHittingBullet = (bullets: Bullet[], target: CollidableTarget): Bu
 };
 
 // pierce keeps the bullet alive so a single shot can punch through a row of targets.
-const consumeBullet = (b: Bullet) => { if (!b.pierce) b.life = 0; };
+const consumeBullet = (b: Bullet) => {
+  markBulletTouched(b);
+  if (!b.pierce) b.life = 0;
+};
 
 // Picks the hint line under the INSUFFICIENT DAMAGE headline. A bounced drift
 // shot means the player already knows the mechanic — hold longer. Otherwise
@@ -114,6 +118,7 @@ const insufficientDamageHint = (game: Game, a: Asteroid, wasDriftShot: boolean):
 // `shielded`: a beat-shield crystal's shield ate the shot — no shove at all, and
 // the tip teaches the beat rather than damage.
 const deflectBulletOff = (game: Game, b: Bullet, a: Asteroid, blockedDmg: number, wasDriftShot: boolean, shielded = false) => {
+  markBulletTouched(b);
   let [nx, ny] = toroidalDelta(b.pos.x - a.pos.x, b.pos.y - a.pos.y, game.w, game.h);
   const len = Math.hypot(nx, ny) || 1;
   nx /= len;

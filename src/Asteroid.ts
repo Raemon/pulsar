@@ -1248,6 +1248,9 @@ export class Asteroid {
   // True once a bullet has glanced off this rock's armour and we've shown the
   // "Insufficient damage" tip for it — so the hint fires at most once per rock.
   glanceTipShown = false;
+  // Beat cubes: player off-beat hits taken, and whether the aim hint has pointed at it (game/aimHint.ts).
+  offBeatHits = 0;
+  aimHinted = false;
   // Same, for the "aim a longer drift shot" variant a bounced drift shot earns.
   driftGlanceTipShown = false;
   // Asteroids wrap at the screen edge forever, so this stays true for their

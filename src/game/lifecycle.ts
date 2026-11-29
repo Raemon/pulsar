@@ -1,6 +1,7 @@
 import type { Game } from "../Game";
 import { resetCamScroll } from "./camScroll";
 import { resetAimHint } from "./aimHint";
+import { resetMissHints } from "./missHints";
 import { Ship } from "../Ship";
 import { spawnAsteroidAtEdge } from "../Asteroid";
 import { ParticleSystem } from "../Particle";
@@ -591,6 +592,7 @@ const resetRunTimers = (game: Game) => {
   game.controlsHintActive = false;
   game.beatIntensityRamp = null;
   resetAimHint(game);
+  resetMissHints(game);
   game.hasSpawnedFirstLevel = false;
   game.replayDyingTimer = null;
   resetWaveSkip(game);

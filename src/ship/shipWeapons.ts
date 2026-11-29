@@ -1,4 +1,5 @@
 import type { Ship } from "../Ship";
+import { startVolley } from "../game/missHints";
 import { Vec, add, mul, fromAngle } from "../vec";
 import { Bullet, BOMB_DRAG } from "../Bullet";
 import { PowerupKind } from "../Canister";
@@ -148,7 +149,9 @@ const launchBullet = (ship: Ship, headingOffset: number, warpCharge: number): Bu
 // single fire event yields one bullet per prongOffsets entry; prong must share its on-beat flag across all.
 // `warpCharge`: the tier a released Warp Cannon charge reached (ignored otherwise).
 export const fireBullets = (ship: Ship, bullets: Bullet[], warpCharge = 0) => {
-  for (const offset of prongOffsets(ship.prongCount)) bullets.push(launchBullet(ship, offset, warpCharge));
+  const volley = prongOffsets(ship.prongCount).map((offset) => launchBullet(ship, offset, warpCharge));
+  bullets.push(...volley);
+  if (!ship.bombActive) startVolley(volley);
 };
 
 // powerup flags are simple bool latches; shield is one-shot, the rest persist for the run.
