@@ -18,8 +18,7 @@ export type ShotVolley = { live: number; touched: boolean };
 type MissHint = { id: string; unused: ControlAction[]; text: () => string };
 
 // In priority order; a tip applies when none of its controls were used in the streak.
-const MISS_HINTS: MissHint[] = [
-  { id: "side", unused: ["sidePort", "sideStarboard"], text: () => "Use side thrusters to control your aim" },
+const OTHER_HINTS: MissHint[] = [
   { id: "turn", unused: ["rotateLeft", "rotateRight"], text: () => "Turn to line up your shot" },
   {
     id: "precise",
@@ -28,6 +27,18 @@ const MISS_HINTS: MissHint[] = [
   },
   { id: "thrust", unused: ["thrust", "reverse"], text: () => "Thrust in closer — far shots are harder to land" },
 ];
+// Last resort: only once every other tip's controls were used in the streak.
+const SIDE_HINT: MissHint = { id: "side", unused: ["sidePort", "sideStarboard"], text: () => "Use side thrusters to control your aim" };
+const MISS_HINTS: MissHint[] = [...OTHER_HINTS, SIDE_HINT];
+
+const noneUsed = (game: Game, h: MissHint): boolean => h.unused.every((a) => !game.missStreakControls.has(a));
+
+const pickMissHint = (game: Game): MissHint | undefined => {
+  const other = OTHER_HINTS.find((h) => !game.missHintsShown.has(h.id) && noneUsed(game, h));
+  if (other) return other;
+  const allOthersUsed = OTHER_HINTS.every((h) => !noneUsed(game, h));
+  return allOthersUsed && !game.missHintsShown.has(SIDE_HINT.id) && noneUsed(game, SIDE_HINT) ? SIDE_HINT : undefined;
+};
 const WATCHED_ACTIONS: ControlAction[] = [...new Set(MISS_HINTS.flatMap((h) => h.unused))];
 
 export const startVolley = (bullets: Bullet[]) => {
@@ -59,8 +70,7 @@ const resolveVolley = (game: Game, touched: boolean) => {
   }
   game.missStreak += 1;
   if (game.missStreak < MISSES_BEFORE_HINT) return;
-  const hint = isVeteranPilot() || game.replayPlayer ? undefined : MISS_HINTS.find((h) =>
-    !game.missHintsShown.has(h.id) && h.unused.every((a) => !game.missStreakControls.has(a)));
+  const hint = isVeteranPilot() || game.replayPlayer ? undefined : pickMissHint(game);
   resetMissStreak(game);
   if (!hint) return;
   game.missHintsShown.add(hint.id);
