@@ -85,6 +85,9 @@ export const updateGame = (game: Game, dt: number) => {
   //   to a target frame) are handled separately by stepping the sim with audio
   //   muted. See runReplay for the speed/seek dispatch.
   if (game.replayPlayer) { runReplay(game, dt); return; }
+  // A cached title-reel clip holds the world with no sim behind it: the reel
+  //   applies recorded frames, and nothing else may move anything.
+  if (game.titleReel?.cached) { tickTitleReel(game, dt); return; }
   advanceFrame(game, dt);
 };
 

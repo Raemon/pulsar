@@ -26,7 +26,7 @@ import type { Swallow, WarpedOut } from "./game/warpCannon";
 import type { WarpIn } from "./game/warpReturn";
 import type { InkPatch } from "./game/inkCloud";
 import type { SkipPortal, WaveSkipState } from "./game/waveSkip";
-import { isScrubbableReplay, isTitleScreen, startTitleReel, titleReelStatus, type TitleReel } from "./game/titleReel";
+import { dropUnrenderableCachedClip, isScrubbableReplay, isTitleScreen, startTitleReel, titleReelStatus, type TitleReel } from "./game/titleReel";
 import { LaserBeam } from "./game/laserShot";
 import { BossBeam } from "./game/bossBeam";
 import { KilledSnapshot } from "./game/killSnapshot";
@@ -763,7 +763,13 @@ export class Game implements HudElements {
     // The exporter renders each stepped frame itself; a rAF repaint between
     //   its yields would only redraw the same state.
     if (this.replayExporting) return;
-    renderGame(this);
+    try {
+      renderGame(this);
+    } catch (err) {
+      // A cached reel clip is drawn by today's renderer from an older build's
+      //   state; one that can't be drawn is dropped, not left throwing.
+      if (!dropUnrenderableCachedClip(this, err)) throw err;
+    }
     if (this.debugMode) this.renderDebugOverlay();
   }
 

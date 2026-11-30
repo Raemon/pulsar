@@ -8,6 +8,7 @@ import { requestStart, resetTitleWorld, startTitleReelClip, teardownReplay } fro
 import { stepReplayFrame, spendReplayBudget } from "./gameUpdate";
 import { tickLeaderboardKeyRepeat } from "./scoreEntry";
 import { syncHud } from "./hud";
+import { CachedReelPlayback, pendingCachedClip, type CachedReelClip } from "./cachedReel";
 
 // The home screen's highlight reel: other pilots' best rhythm chains playing
 //   behind the title, one clip at a time.
@@ -92,6 +93,9 @@ type Phase =
   | "seeking"
   // Clip on screen.
   | "playing"
+  // The page-load clip on screen: a cached recording of a top run's chain,
+  //   playing with no re-sim behind it (cachedReel.ts).
+  | "cached"
   // Veil fading back to black at the end of a clip.
   | "outro";
 
@@ -135,6 +139,12 @@ type TitleReel = {
   muted: boolean;
   soundWasEnabled: boolean;
   failures: number;
+  // The page-load cached clip: in flight, arrived, and playing.
+  cachedPending: boolean;
+  cachedClip: CachedReelClip | null;
+  // The page-load clip, kept to play again when no replay clip can be shown.
+  cachedSource: CachedReelClip | null;
+  cached: CachedReelPlayback | null;
   // True from page boot until the first clip is on screen (or the opening gives
   //   up): the veil starts down, so the first clip needs no blackout of its own.
   opening: boolean;
@@ -444,6 +454,10 @@ export const startTitleReel = (game: Game) => {
     muted: false,
     soundWasEnabled: true,
     failures: 0,
+    cachedPending: false,
+    cachedClip: null,
+    cachedSource: null,
+    cached: null,
     opening: true,
     veilDownAt: instant ? now : now + FADE_MS,
     stalled: false,
@@ -456,7 +470,61 @@ export const startTitleReel = (game: Game) => {
   //   blink in and back out under the first clip.
   document.body.classList.add("reel-active");
   hideCaption();
+  const pending = pendingCachedClip();
+  if (pending) {
+    const reel = game.titleReel;
+    const generation = reel.generation;
+    reel.cachedPending = true;
+    void pending.then((clip) => {
+      if (game.titleReel !== reel || reel.generation !== generation) return;
+      reel.cachedPending = false;
+      reel.cachedClip = clip;
+      reel.cachedSource = clip;
+    });
+  }
   loadNextClip(game);
+};
+
+// The cached clip's frames are applied straight onto the game; give the title
+//   world back its own before anything else (a replay clip, the plain title)
+//   takes the screen.
+const releaseCachedClip = (reel: TitleReel) => {
+  if (!reel.cached) return;
+  reel.cached.restore();
+  reel.cached = null;
+};
+
+// Called from Game.render when drawing throws. True when the throw came from a
+//   cached clip, which is then ended under the veil like any other clip.
+export const dropUnrenderableCachedClip = (game: Game, err: unknown): boolean => {
+  const reel = game.titleReel;
+  if (!reel?.cached) return false;
+  if (!reel.cached.failed) {
+    reel.cached.failed = true;
+    reel.cachedSource = null;
+    reelNote(`cached clip (#${reel.cached.clip.run.id}) could not be drawn — ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return true;
+};
+
+// Put the page-load clip on screen. The veil is already down and there is no
+//   catch-up to wait for, so it fades straight in.
+const beginCachedClip = (game: Game, reel: TitleReel, clip: CachedReelClip): boolean => {
+  reel.cachedClip = null;
+  reel.hud ??= { score: game.score, wave: game.wave, lives: game.lives };
+  try {
+    reel.cached = new CachedReelPlayback(game, clip);
+  } catch (err) {
+    reelNote(`cached clip (#${clip.run.id}) could not be loaded — ${err instanceof Error ? err.message : String(err)}`);
+    reel.cachedSource = null;
+    return false;
+  }
+  reel.phase = "cached";
+  reel.opening = false;
+  showCaption(clip.run.name, game.beatCombo);
+  setClipOnScreen(true);
+  setVeilOpaque(false);
+  return true;
 };
 
 // Stop the reel and give everything it borrowed back: the viewer's audio
@@ -522,6 +590,7 @@ const restoreTitleHud = (game: Game, reel: TitleReel) => {
 //   leaderboard every cycle.
 const returnToTitleWorld = (game: Game, reel: TitleReel) => {
   reel.opening = false;
+  releaseCachedClip(reel);
   setReelMuted(game, reel, false);
   if (game.replayPlayer) teardownReplay(game);
   resetTitleWorld(game);
@@ -614,16 +683,30 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
   const reel = game.titleReel;
   if (!reel) return;
   // A clip is driving the sim: the title screen's own keys live here.
-  if (game.replayPlayer && tickReelTitleInput(game, liveDt)) return;
+  if ((game.replayPlayer || reel.cached) && tickReelTitleInput(game, liveDt)) return;
   const now = performance.now();
 
   if (reel.phase === "idle") {
+    if (!reel.next) loadNextClip(game);
+    // With no replay of this build to show, the cached clip comes round again
+    //   rather than leaving the home screen without gameplay.
+    const cachedUp = reel.cachedClip ?? (reel.stalled && !reel.next ? reel.cachedSource : null);
+    if (reel.opening && cachedUp && now >= reel.veilDownAt && beginCachedClip(game, reel, cachedUp)) return;
+    if (!reel.opening && cachedUp && now >= reel.until) {
+      reel.cachedClip = cachedUp;
+      document.body.classList.add("reel-active");
+      setVeilOpaque(true);
+      reel.phase = "blackout";
+      reel.until = now + FADE_MS;
+      return;
+    }
     // Nothing more is coming, so the plain title is the whole screen from here:
     //   it gets its HUD back rather than keeping it hidden for clips that won't
     //   arrive.
-    if (reel.stalled) { endOpening(reel); releaseRunChrome(game); return; }
-    if (!reel.next) loadNextClip(game);
-    if (reel.opening && reel.next && now >= reel.veilDownAt) {
+    if (reel.stalled && !reel.cachedPending) { endOpening(reel); releaseRunChrome(game); return; }
+    // The cached clip was fetched before the app loaded, so it is usually here
+    //   first; give it the opening while it is still on its way.
+    if (reel.opening && reel.next && !reel.cachedPending && now >= reel.veilDownAt) {
       // The veil is already down: straight into the catch-up seek.
       reel.clip = reel.next;
       reel.next = null;
@@ -651,6 +734,14 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
 
   if (reel.phase === "blackout") {
     if (now < reel.until) return;
+    if (reel.cachedClip) {
+      if (!beginCachedClip(game, reel, reel.cachedClip)) {
+        returnToTitleWorld(game, reel);
+        reel.phase = "idle";
+        reel.until = now + IDLE_RETRY_MS;
+      }
+      return;
+    }
     beginClip(game, reel);
     return;
   }
@@ -674,6 +765,16 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
     return;
   }
 
+  if (reel.phase === "cached") {
+    const cached = reel.cached;
+    if (!cached || cached.failed) { endClip(game, reel); return; }
+    cached.advance(liveDt);
+    syncCaptionCombo(game.beatCombo);
+    if (!reel.next) loadNextClip(game);
+    if (cached.done) endClip(game, reel);
+    return;
+  }
+
   if (reel.phase === "playing") {
     const clip = reel.clip;
     if (!clip) { endClip(game, reel); return; }
@@ -690,6 +791,10 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
   //   back to the plain title world until one is.
   if (now < reel.until) return;
   reel.clip = null;
+  releaseCachedClip(reel);
+  // Nothing from the board to show: straight back into the cached clip, still
+  //   under the veil, rather than surfacing the plain title for a moment first.
+  if (!reel.next && reel.stalled && reel.cachedSource && beginCachedClip(game, reel, reel.cachedSource)) return;
   if (reel.next) {
     reel.clip = reel.next;
     reel.next = null;
