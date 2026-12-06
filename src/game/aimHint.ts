@@ -80,8 +80,6 @@ export const registerFiredOnBeatMiss = (game: Game, hitPos: Vec) => {
   game.firedOnBeatMissCount += 1;
   const earned = game.firedOnBeatMissCount >= MISSES_BEFORE_HINT || game.beatCombo >= RHYTHM_FOR_EARLY_HINT;
   if (!earned) return;
-  // the wave-1 tutorial owns the screen while a stage is up; let a later miss carry it.
-  if (game.firstWaveHintStage !== 0) return;
   const target = pickHintTarget(game, hitPos);
   if (!target) return;
   startAimHint(game, target);
@@ -107,11 +105,12 @@ export const updateAimHint = (game: Game, dt: number) => {
 // The second off-beat hit on a beat cube in a run points the same pulse and
 //   "Aim for the target. / Hit on the beat." at that cube's reticule. True when it took
 //   the hit over; a cube with no reticule to bloom around waits for the next hit.
-//   Through EARLY_PIECE_HINT_WAVES the same lesson repeats on every split piece: each
-//   one's first off-beat hit shows the shield tip, its second points the hint at it.
+//   Through EARLY_PIECE_HINT_WAVES (the rookie intro, display waves 1–6) the same
+//   lesson repeats on every split piece: each one's first off-beat hit shows the
+//   shield tip, its second points the hint at it.
 //   Only one cube is a hint target at a time — a new one waits until it's destroyed.
 const BEAT_CUBE_HITS_BEFORE_HINT = 2;
-const EARLY_PIECE_HINT_WAVES = 3;
+const EARLY_PIECE_HINT_WAVES = 7;
 export const registerBeatCubeOffBeatHit = (game: Game, cube: Asteroid): boolean => {
   game.beatCubeOffBeatHits += 1;
   cube.offBeatHits += 1;
@@ -122,7 +121,7 @@ export const registerBeatCubeOffBeatHit = (game: Game, cube: Asteroid): boolean 
   if (!due) return false;
   const target = game.beatCubeAimTarget;
   if (target && game.asteroids.includes(target)) return false;
-  if (game.aimHint || game.firstWaveHintStage !== 0 || !isLockable(cube)) return false;
+  if (game.aimHint || !isLockable(cube)) return false;
   startAimHint(game, cube);
   game.beatCubeAimHintShown = true;
   game.beatCubeAimTarget = cube;

@@ -43,7 +43,6 @@ export class ReplayRecorder {
     w: number;
     h: number;
     dpr: number;
-    tutorial: boolean;
     veteran: boolean;
     bindings: Bindings;
   }) {
@@ -57,7 +56,6 @@ export class ReplayRecorder {
       w: meta.w,
       h: meta.h,
       dpr: meta.dpr,
-      tutorial: meta.tutorial,
       veteran: meta.veteran,
       bindings: meta.bindings,
       startedAt: this.startedAt,

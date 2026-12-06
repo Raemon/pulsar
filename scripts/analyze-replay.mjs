@@ -37,7 +37,7 @@ for (const row of rows) {
   const frames = payload.frames ?? [];
   console.log(`=== #${row.id} "${row.name}" score=${row.score} wave=${row.wave} @ ${row.createdAt.toISOString()} ===`);
   console.log(`  v=${h.v} build=${h.build} seed=${h.seed} beatOffset=${h.beatOffset} dims=${h.w}x${h.h}@${h.dpr}`);
-  console.log(`  tutorial=${h.tutorial} veteran=${h.veteran} keyVocab=[${h.keyVocab.join(",")}]`);
+  console.log(`  veteran=${h.veteran} keyVocab=[${h.keyVocab.join(",")}]`);
   console.log(`  startBeat=${JSON.stringify(h.startBeat)}`);
   console.log(`  frames=${frames.length} checkpoints=${cps.length} beatResnaps=${(payload.beatResnaps ?? []).length} debugFrames=${(payload.debugFrames ?? []).length}`);
   // dt sanity (reduce, not spread — long runs overflow Math.min(...dts))

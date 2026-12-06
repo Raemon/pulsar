@@ -102,8 +102,8 @@ export const SOUND_LOAD_SCHEDULE: readonly SoundLoadEntry[] = [
   // of seconds, so every tier is reachable inside the opening exchange.
   { name: "chargeBed", keys: [0, 1, 2, 3, 4], wave: 1, gate: true },
   { name: "laserShot", keys: [0, 1, 2, 3, 4], wave: 1, gate: true },
-  // Hovering a first-beat dot is the tutorial's first milestone; the base,
-  // octave and lock hums are the ones a new player reaches immediately.
+  // The base, octave and lock first-dot hums are the ones a new player reaches
+  // immediately, just by hovering a first-beat dot.
   { name: "firstDotHum", keys: [0, 1, 2], wave: 1, gate: true },
 
   // ── Wave 1, paced ──────────────────────────────────────────────────────
@@ -128,15 +128,14 @@ export const SOUND_LOAD_SCHEDULE: readonly SoundLoadEntry[] = [
   // comboChime keys by fundamental; the low anchors are the first few kills.
   { name: "comboChime", keys: [65.41, 98.0, 146.83], wave: 1 },
   { name: "death", keys: [1], wave: 1 },
-  // The warm-up beat-shield crystal can appear in wave 1 (waveDirector's
-  // warmupCrystalStage), ahead of its own firstWave; it and solidCrystal share
-  // these shatters. 0.55 is the non-lethal chip.
+  // A veteran's opening wave fields a beat cube or a blue crystal (solidCrystal),
+  // which share these shatters, so they load with the very first sounds.
+  // 0.55 is the non-lethal chip.
   { name: "crystalShatterLarge", keys: [0, 1, 0.55], wave: 1 },
   { name: "crystalShatterSmall", keys: [0, 1, 0.55], wave: 1 },
   // The glassy crystal-asteroid tink. playTink ignores pitchRatio, so the
-  // 0.5–0.9 values collisions.ts passes all land on the one render. Wave 1,
-  // not asteroidWithGem.firstWave: every shot the warm-up beat-shield crystal's
-  // shield deflects tinks.
+  // 0.5–0.9 values collisions.ts passes all land on the one render. Wave 1:
+  // the opening wave's gem rock and crystals all tink.
   { name: "tink", keys: [1], wave: 1 },
 
   // ── End of wave 1: the summary drain ───────────────────────────────────

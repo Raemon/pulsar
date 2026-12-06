@@ -11,7 +11,6 @@ import { stageEntrance, audiblePos } from "./entrance";
 import { newWaveEventSchedule, maybeSchedule, scheduleAt } from "./waveEvents";
 import { startShockwave } from "./shockwave";
 import { startSlowMo } from "./slowMo";
-import { emitCrackParticles } from "./particleBursts";
 import { alignVelocityToRhythm, BeatClaimSet, newBeatClaimSet } from "./rhythmTrajectory";
 import { citadelCycleLen, citadelFadeLen, superBassInterval } from "./bassClock";
 import { ENTITY_CONFIG as CFG } from "./entityConfig";
@@ -149,8 +148,11 @@ export const isBossWave = (wave: number): boolean => BOSS_WAVES.includes(wave);
 export const isBossForeshadowWave = (wave: number): boolean => BOSS_FORESHADOW_WAVES.includes(wave);
 
 // internal wave numbering stays 1-based (so all the wave >= N gates keep working);
-// the player-facing label is shifted down by one so the warm-up rock is "Wave 0".
+// the player-facing label is shifted down by one, so runs open on "Wave 1".
 export const displayWave = (wave: number): number => wave - 1;
+
+// Display Wave 1, where every run's real play opens.
+export const OPENING_WAVE = 2;
 
 
 export const updateBgBeatIntensity = (game: Game) => {
@@ -456,27 +458,6 @@ export const spawnGemSwarmEvent = (game: Game, countOverride?: number) => {
 //   solidCrystalSmall rolls so each fresh rock takes a distinct beat slot —
 //   the result is a steady beat-by-beat target procession the player can
 //   combo through.
-// Tutorial: a single small practice rock, rhythm-aligned like a normal spawn so
-//   its first-beat dot is meaningful, with a little materialize puff so a respawn
-//   reads as "a fresh one drifts in".
-export const spawnTutorialSmall = (game: Game) => {
-  // The guided tutorial is the rookie's "first level"; consume the flag so the
-  //   first real density wave after graduation streaks in normally.
-  game.hasSpawnedFirstLevel = true;
-  const a = spawnAsteroidAway(game, undefined, "small", newBeatClaimSet());
-  game.asteroids.push(a);
-  emitCrackParticles(game.particles, a, true);
-};
-
-// Post-graduation tutorial spawn: one large rock at a time, respawning on clear
-//   until the player finishes the hint progression. Avoids the difficulty cliff
-//   of jumping straight from one small practice rock to the full 3-big wave.
-export const spawnTutorialBig = (game: Game) => {
-  const a = spawnAsteroidAway(game, undefined, "large", newBeatClaimSet());
-  game.asteroids.push(a);
-  emitCrackParticles(game.particles, a, true);
-};
-
 export const spawnWave = (game: Game) => {
   game.asteroids = [];
   game.canisters = [];
@@ -485,8 +466,7 @@ export const spawnWave = (game: Game) => {
   game.waveEvents = newWaveEventSchedule();
   game.waveElapsed = 0;
 
-  // First wave the player actually flies (display wave 0 on a normal start,
-  //   display wave 1 for a veteran who skips the warm-up). Consumed here so
+  // First wave the player actually flies (display wave 1). Consumed here so
   //   only that opener gets the centre-out drift spawn — every later wave
   //   resumes streaking in from the edges.
   const isFirstLevel = !game.hasSpawnedFirstLevel;
@@ -494,6 +474,11 @@ export const spawnWave = (game: Game) => {
 
   if (handleBossWave(game)) return;
   setForeshadowState(game);
+  const rookieLevel = rookieIntroLevel(game);
+  if (rookieLevel) {
+    spawnRookieIntroLevel(game, rookieLevel, isFirstLevel);
+    return;
+  }
   rollWaveEvents(game);
   const claimed = newBeatClaimSet();
   spawnWaveAsteroids(game, claimed, isFirstLevel);
@@ -779,7 +764,6 @@ const redistributeNormalMass = (largeCount: number, allowHuge: boolean): Asteroi
   return out;
 };
 
-// Wave 0 (internal wave 1): a single large rock — a gentle warm-up before density ramps.
 // Wave 1+ (internal wave 2+): 3, 3, 4, 4, 5, 5... per-wave count gives the player a wave to consolidate before density bumps.
 // Post-boss (display 11+): the ramp resets to CFG.postBoss.waveCount and
 //   climbs again on the same two-wave cadence, with the new special kinds
@@ -789,9 +773,8 @@ const redistributeNormalMass = (largeCount: number, allowHuge: boolean): Asteroi
 //   targets a distinct beat slot, giving the player a sustainable
 //   beat-by-beat target procession.
 const spawnWaveAsteroids = (game: Game, claimed: BeatClaimSet, isFirstLevel: boolean) => {
-  const baseCount = game.wave === 1 ? 1
-    : game.wave >= CFG.postBoss.firstWave
-      ? CFG.postBoss.waveCount + Math.floor((game.wave - CFG.postBoss.firstWave) / 2)
+  const baseCount = game.wave >= CFG.postBoss.firstWave
+    ? CFG.postBoss.waveCount + Math.floor((game.wave - CFG.postBoss.firstWave) / 2)
     : 3 + Math.floor((game.wave - 2) / 2);
   const swarm = CFG.meteorShower.swarmWave;
   // The swarm wave thins its asteroid field so the meteor flock is the headline.
@@ -804,66 +787,16 @@ const spawnWaveAsteroids = (game: Game, claimed: BeatClaimSet, isFirstLevel: boo
   // Pre-roll the kind for each normal slot. On the introductory wave for a
   // given special (firstWave) we force exactly one slot of that kind so the
   // player sees the mechanic at least once; on later waves each slot rolls
-  // independently at the configured per-spawn chance. Solid crystal rolls
-  // are checked first — when one fires, the slot can't also become a gem rock.
+  // independently at the configured per-spawn chance.
   const slotKinds: AsteroidKind[] = [];
-  for (let i = 0; i < normalCount; i++) {
-    // Phase citadel — the headline fortress of the post-boss arc, retired
-    // after its lastWave. Rolled first so a citadel slot keeps its identity.
-    const isCitadel = game.wave >= CFG.citadel.firstWave && game.wave <= CFG.citadel.lastWave
-      && rng() < CFG.citadel.perSpawnChance;
-    if (isCitadel) { slotKinds.push("citadel"); continue; }
-    // Glass prisons gated on their firstWave (post-boss). Rolled before the rest
-    // so a prison slot can't also pick up a gem or be downgraded to a solid
-    // crystal. The big shell rolls first — when it fires, the slot becomes the
-    // oversized brood prison rather than the ordinary single-captive one.
-    const isBigPrison = game.wave >= CFG.bigGlassPrison.firstWave && rng() < CFG.bigGlassPrison.perSpawnChance;
-    if (isBigPrison) { slotKinds.push("bigGlassPrison"); continue; }
-    const isPrison = game.wave >= CFG.glassPrison.firstWave && rng() < CFG.glassPrison.perSpawnChance;
-    if (isPrison) { slotKinds.push("glassPrison"); continue; }
-    // Phased warble — post-boss arc (display-level 11+). Rolled before solid/gem
-    // so a warble slot keeps its phasing identity rather than being downgraded.
-    const isWarble = game.wave >= CFG.warble.firstWave && rng() < CFG.warble.perSpawnChance;
-    if (isWarble) { slotKinds.push("warble"); continue; }
-    // Mechanical torus — post-boss arc (display-level 11+). Rolled before
-    // solid/gem so a torus slot keeps its ring identity.
-    const isTorus = game.wave >= CFG.torus.firstWave && rng() < CFG.torus.perSpawnChance;
-    if (isTorus) { slotKinds.push("torus"); continue; }
-    // Gold gem: rare in the early arc, frequent once frequentWave hits. Rolled
-    // before solid/gem so a gem slot can't also become a solid crystal or gem rock.
-    const burstGemChance =
-      game.wave >= CFG.burstGem.frequentWave ? CFG.burstGem.frequentChance
-      : game.wave >= CFG.burstGem.firstWave && game.wave <= CFG.burstGem.lastEarlyWave ? CFG.burstGem.perSpawnChance
-      : 0;
-    const rollBurstGem = burstGemChance > 0 && rng() < burstGemChance;
-    if (rollBurstGem) { slotKinds.push(rollBurstGemTier()); continue; }
-    // Metal chunk: rare across its introduction span (display 5-9), then a
-    // common obstacle from frequentWave on. Rolled before solid/gem so a chunk
-    // slot keeps its identity rather than being downgraded.
-    const metalChunkChance =
-      game.wave >= CFG.metalChunk.frequentWave ? CFG.metalChunk.frequentChance
-      : game.wave >= CFG.metalChunk.firstWave && game.wave <= CFG.metalChunk.lastEarlyWave ? CFG.metalChunk.perSpawnChance
-      : 0;
-    if (metalChunkChance > 0 && rng() < metalChunkChance) { slotKinds.push("metalChunk"); continue; }
-    // Beat-shield crystal: solidCrystal's tier, rolled just ahead of it on the
-    // waves after its guaranteed intro.
-    const isBeatShield = game.wave > CFG.beatShieldCrystal.firstWave && rng() < CFG.beatShieldCrystal.perSpawnChance;
-    if (isBeatShield) { slotKinds.push("beatShieldCrystal"); continue; }
-    const isSolid = game.wave > CFG.solidCrystal.firstWave && rng() < CFG.solidCrystal.perSpawnChance;
-    if (isSolid) { slotKinds.push("solidCrystal"); continue; }
-    const isGem = game.wave > CFG.asteroidWithGem.firstWave && rng() < CFG.asteroidWithGem.perSpawnChance;
-    slotKinds.push(isGem ? "asteroidWithGem" : "normal");
-  }
-  if (game.wave === CFG.asteroidWithGem.firstWave && normalCount > 0 && !slotKinds.includes("asteroidWithGem")) {
-    slotKinds[Math.floor(rng() * normalCount)] = "asteroidWithGem";
-  }
+  for (let i = 0; i < normalCount; i++) slotKinds.push(rollSlotKind(game));
   // No guaranteed intro spawn for the burst gem — it's meant to be a rare
   // surprise across display levels 2-9, met only via the low per-rock roll.
-  // The beat-shield crystal's intro wave gets one guaranteed so the player meets
-  // the on-beat-only shield right away. It took over this slot from
-  // solidCrystal, which no longer has a guaranteed intro — it only rolls.
-  if (game.wave === CFG.beatShieldCrystal.firstWave && normalCount > 0 && !slotKinds.includes("beatShieldCrystal")) {
-    slotKinds[Math.floor(rng() * normalCount)] = "beatShieldCrystal";
+  // The opening wave is guaranteed one crystal — a coin flip between the
+  // on-beat-only beat cube and the multi-hit blue crystal — so the player meets
+  // one of them right away. Both only roll per spawn after it.
+  if (game.wave === OPENING_WAVE && normalCount > 0) {
+    slotKinds[Math.floor(rng() * normalCount)] = rng() < 0.5 ? "beatShieldCrystal" : "solidCrystal";
   }
   // Introductory glassPrison wave is guaranteed one prison so the player meets
   // the new mechanic right away rather than rolling for it.
@@ -885,41 +818,8 @@ const spawnWaveAsteroids = (game: Game, claimed: BeatClaimSet, isFirstLevel: boo
   if (game.wave === CFG.torus.firstWave && normalCount > 0 && !slotKinds.includes("torus")) {
     slotKinds[Math.floor(rng() * normalCount)] = "torus";
   }
-  // Rookie warm-up stage 2: the lone wave-1 rock is a single beat-shield
-  // crystal — a gentle first look at the shot that only lands on the beat
-  // before the density wave.
-  if (game.wave === 1 && game.warmupCrystalStage === 2 && normalCount > 0) {
-    slotKinds[0] = "beatShieldCrystal";
-  }
 
-  // Build the concrete spawn descriptors. Special slots (gem / solid / prison)
-  // keep their authored size. The plain "normal" rocks instead pool their total
-  // large-equivalent mass and get redistributed across the size ladder
-  // (huge / large / medium / small) — same total mass per wave, just a varied
-  // mix. See redistributeNormalMass; it's biased so most mass stays plain large.
-  const specialSpawns: { kind: AsteroidKind | undefined; size: AsteroidSize }[] = [];
-  let normalLargeCount = 0;
-  for (const kind of slotKinds) {
-    if (kind === "normal") { normalLargeCount++; continue; }
-    // Solid / beat-shield crystal + metal chunk are medium-sized; the other specials spawn large.
-    specialSpawns.push({ kind, size: kind === "solidCrystal" || kind === "beatShieldCrystal" || kind === "metalChunk" ? "medium" : "large" });
-  }
-  // Huge rocks only start appearing at display wave 3 (internal wave 4).
-  const allowHuge = displayWave(game.wave) >= 3;
-  const normalSpawns = redistributeNormalMass(normalLargeCount, allowHuge).map(
-    (size): { kind: AsteroidKind | undefined; size: AsteroidSize } => ({ kind: undefined, size }),
-  );
-  const spawns = [...normalSpawns, ...specialSpawns];
-
-  const firstLevelPlacements = isFirstLevel
-    ? sampleFirstLevelPlacements(spawns.length, CFG.engageRadius.incoming)
-    : null;
-  spawns.forEach(({ kind: k, size }, slotIndex) => {
-    const rock = isFirstLevel && firstLevelPlacements
-      ? spawnFirstLevelDrifter(game, firstLevelPlacements[slotIndex].angle, firstLevelPlacements[slotIndex].dist, k, size, claimed)
-      : spawnAsteroidAway(game, k, size, claimed);
-    game.asteroids.push(rock);
-  });
+  placeWaveSpawns(game, spawnsForSlotKinds(slotKinds, allowHugeOn(game.wave)), claimed, isFirstLevel);
   if (giantBass) {
     game.asteroids.push(spawnSpecial(game, giantBass, claimed, "huge"));
     return;
@@ -927,6 +827,155 @@ const spawnWaveAsteroids = (game: Game, claimed: BeatClaimSet, isFirstLevel: boo
   for (const kind of activeSpecials) {
     game.asteroids.push(spawnSpecial(game, kind, claimed));
   }
+};
+
+// One normal-wave slot's kind, rolled through the special-rock ladder at this
+//   wave's per-spawn chances. Earlier rolls win, so a slot keeps the identity of
+//   the first special it lands on.
+const rollSlotKind = (game: Game): AsteroidKind => {
+  // Phase citadel — the headline fortress of the post-boss arc, retired
+  // after its lastWave. Rolled first so a citadel slot keeps its identity.
+  const isCitadel = game.wave >= CFG.citadel.firstWave && game.wave <= CFG.citadel.lastWave
+    && rng() < CFG.citadel.perSpawnChance;
+  if (isCitadel) return "citadel";
+  // Glass prisons gated on their firstWave (post-boss). Rolled before the rest
+  // so a prison slot can't also pick up a gem or be downgraded to a solid
+  // crystal. The big shell rolls first — when it fires, the slot becomes the
+  // oversized brood prison rather than the ordinary single-captive one.
+  const isBigPrison = game.wave >= CFG.bigGlassPrison.firstWave && rng() < CFG.bigGlassPrison.perSpawnChance;
+  if (isBigPrison) return "bigGlassPrison";
+  const isPrison = game.wave >= CFG.glassPrison.firstWave && rng() < CFG.glassPrison.perSpawnChance;
+  if (isPrison) return "glassPrison";
+  // Phased warble — post-boss arc (display-level 11+). Rolled before solid/gem
+  // so a warble slot keeps its phasing identity rather than being downgraded.
+  const isWarble = game.wave >= CFG.warble.firstWave && rng() < CFG.warble.perSpawnChance;
+  if (isWarble) return "warble";
+  // Mechanical torus — post-boss arc (display-level 11+). Rolled before
+  // solid/gem so a torus slot keeps its ring identity.
+  const isTorus = game.wave >= CFG.torus.firstWave && rng() < CFG.torus.perSpawnChance;
+  if (isTorus) return "torus";
+  // Gold gem: rare in the early arc, frequent once frequentWave hits. Rolled
+  // before solid/gem so a gem slot can't also become a solid crystal or gem rock.
+  const burstGemChance =
+    game.wave >= CFG.burstGem.frequentWave ? CFG.burstGem.frequentChance
+    : game.wave >= CFG.burstGem.firstWave && game.wave <= CFG.burstGem.lastEarlyWave ? CFG.burstGem.perSpawnChance
+    : 0;
+  if (burstGemChance > 0 && rng() < burstGemChance) return rollBurstGemTier();
+  // Metal chunk: rare across its introduction span (display 5-9), then a
+  // common obstacle from frequentWave on. Rolled before solid/gem so a chunk
+  // slot keeps its identity rather than being downgraded.
+  const metalChunkChance =
+    game.wave >= CFG.metalChunk.frequentWave ? CFG.metalChunk.frequentChance
+    : game.wave >= CFG.metalChunk.firstWave && game.wave <= CFG.metalChunk.lastEarlyWave ? CFG.metalChunk.perSpawnChance
+    : 0;
+  if (metalChunkChance > 0 && rng() < metalChunkChance) return "metalChunk";
+  // Beat-shield crystal: solidCrystal's tier, rolled just ahead of it on the
+  // waves after the opening wave's guaranteed crystal.
+  const isBeatShield = game.wave > CFG.beatShieldCrystal.firstWave && rng() < CFG.beatShieldCrystal.perSpawnChance;
+  if (isBeatShield) return "beatShieldCrystal";
+  return rollRockOrCrystal(game);
+};
+
+// The bottom of the slot ladder: a blue crystal at its per-spawn odds, else a
+//   rock that carries a gem at its own odds.
+const rollRockOrCrystal = (game: Game): AsteroidKind => {
+  const isSolid = game.wave > CFG.solidCrystal.firstWave && rng() < CFG.solidCrystal.perSpawnChance;
+  if (isSolid) return "solidCrystal";
+  return rollRock(game);
+};
+
+const rollRock = (game: Game): AsteroidKind => {
+  const isGem = game.wave > CFG.asteroidWithGem.firstWave && rng() < CFG.asteroidWithGem.perSpawnChance;
+  return isGem ? "asteroidWithGem" : "normal";
+};
+
+type SpawnSpec = { kind: AsteroidKind | undefined; size: AsteroidSize };
+
+// Solid / beat-shield crystal + metal chunk are medium-sized; the other specials spawn large.
+const specialSpawn = (kind: AsteroidKind): SpawnSpec => ({
+  kind,
+  size: kind === "solidCrystal" || kind === "beatShieldCrystal" || kind === "metalChunk" ? "medium" : "large",
+});
+
+// Huge rocks only start appearing at display wave 3 (internal wave 4).
+const allowHugeOn = (wave: number): boolean => displayWave(wave) >= 3;
+
+// Build the concrete spawn descriptors. Special slots (gem / solid / prison)
+// keep their authored size. The plain "normal" rocks instead pool their total
+// large-equivalent mass and get redistributed across the size ladder
+// (huge / large / medium / small) — same total mass per wave, just a varied
+// mix. See redistributeNormalMass; it's biased so most mass stays plain large.
+const spawnsForSlotKinds = (slotKinds: readonly AsteroidKind[], allowHuge: boolean): SpawnSpec[] => {
+  const specialSpawns: SpawnSpec[] = [];
+  let normalLargeCount = 0;
+  for (const kind of slotKinds) {
+    if (kind === "normal") { normalLargeCount++; continue; }
+    specialSpawns.push(specialSpawn(kind));
+  }
+  const normalSpawns = redistributeNormalMass(normalLargeCount, allowHuge).map(
+    (size): SpawnSpec => ({ kind: undefined, size }),
+  );
+  return [...normalSpawns, ...specialSpawns];
+};
+
+// The run's first level drifts out from the ship; every later wave streaks in
+//   from the edges.
+const placeWaveSpawns = (game: Game, spawns: readonly SpawnSpec[], claimed: BeatClaimSet, isFirstLevel: boolean) => {
+  const firstLevelPlacements = isFirstLevel
+    ? sampleFirstLevelPlacements(spawns.length, CFG.engageRadius.incoming)
+    : null;
+  spawns.forEach(({ kind, size }, slotIndex) => {
+    const rock = firstLevelPlacements
+      ? spawnFirstLevelDrifter(game, firstLevelPlacements[slotIndex].angle, firstLevelPlacements[slotIndex].dist, kind, size, claimed)
+      : spawnAsteroidAway(game, kind, size, claimed);
+    game.asteroids.push(rock);
+  });
+};
+
+// Non-veteran runs open on six hand-built levels (display waves 1–6) in place
+//   of the normal ramp. Each meets one new target or mixes the ones before it:
+//   a gem rock, the blue crystal, both, the beat cube, all of them, then a
+//   bassteroid. Wave events stay off through them; display wave 7 picks the
+//   normal ramp up where it would be.
+//   rock: a large rock carrying a gem at the normal odds (gemRock always does).
+//   rockOrCrystal: a blue crystal at its normal odds, else a rock.
+//   anyRock: a normal wave's full slot roll.
+type RookieSlot = "gemRock" | "rock" | "blueCrystal" | "beatCube" | "rockOrCrystal" | "anyRock" | "bassteroid";
+const ROOKIE_INTRO_LEVELS: readonly (readonly RookieSlot[])[] = [
+  ["gemRock"],
+  ["blueCrystal"],
+  ["rock", "rock", "blueCrystal"],
+  ["beatCube"],
+  ["rockOrCrystal", "rockOrCrystal", "rockOrCrystal", "beatCube"],
+  ["anyRock", "anyRock", "anyRock", "anyRock", "bassteroid"],
+];
+
+const rookieIntroLevel = (game: Game): readonly RookieSlot[] | null =>
+  game.rookieIntro ? ROOKIE_INTRO_LEVELS[displayWave(game.wave) - 1] ?? null : null;
+
+const spawnRookieIntroLevel = (game: Game, level: readonly RookieSlot[], isFirstLevel: boolean) => {
+  const claimed = newBeatClaimSet();
+  const fixedSpawns: SpawnSpec[] = [];
+  const rolledKinds: AsteroidKind[] = [];
+  const bassKinds: AsteroidKind[] = [];
+  for (const slot of level) {
+    switch (slot) {
+      case "gemRock": fixedSpawns.push(specialSpawn("asteroidWithGem")); break;
+      case "rock": {
+        const kind = rollRock(game);
+        fixedSpawns.push(kind === "normal" ? { kind: undefined, size: "large" } : specialSpawn(kind));
+        break;
+      }
+      case "blueCrystal": fixedSpawns.push(specialSpawn("solidCrystal")); break;
+      case "beatCube": fixedSpawns.push(specialSpawn("beatShieldCrystal")); break;
+      case "rockOrCrystal": rolledKinds.push(rollRockOrCrystal(game)); break;
+      case "anyRock": rolledKinds.push(rollSlotKind(game)); break;
+      case "bassteroid": bassKinds.push(randomBassKind()); break;
+    }
+  }
+  const spawns = [...fixedSpawns, ...spawnsForSlotKinds(rolledKinds, allowHugeOn(game.wave))];
+  placeWaveSpawns(game, spawns, claimed, isFirstLevel);
+  for (const kind of bassKinds) game.asteroids.push(spawnSpecial(game, kind, claimed));
 };
 
 // solidCrystalSmall standalone is a "treat", not a fixture; gated chance + late

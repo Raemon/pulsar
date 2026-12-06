@@ -22,7 +22,7 @@ import { tickWaveEvents } from "./waveEvents";
 import { detonateShockwave } from "./shockwave";
 import { actOfWave } from "./acts";
 import { tickSepulchre } from "./sepulchre";
-import { spawnWave, isBossWave, updateBgBeatIntensity, spawnTutorialSmall, spawnTutorialBig, rhythmSpeedMul, displayWave } from "./waveDirector";
+import { spawnWave, isBossWave, updateBgBeatIntensity, rhythmSpeedMul, displayWave } from "./waveDirector";
 import { isVeteranPilot, noteRhythmComboClimb } from "./veteran";
 import { waveIntroHint } from "./introHints";
 import { showWaveSummary, hideWaveSummary, buildSummarySchedule, SummarySchedule } from "./waveSummary";
@@ -38,7 +38,7 @@ import {
   handleFuelOrbPickups,
   expireGem,
 } from "./collisions";
-import { requestStart, showTitle, togglePause, respawn, setFirstWaveHintStage, setFirstWaveHintSubVisible, emitFirstWaveHintProgress, emitFirstWaveHintRhythmProgress, emitTutorialHoverProgress, emitTutorialControls, emitGameState, finalizeRecorder, restartReplayWorld, teardownReplay } from "./lifecycle";
+import { requestStart, showTitle, togglePause, respawn, emitCoreControlsUsed, emitGameState, finalizeRecorder, restartReplayWorld, teardownReplay } from "./lifecycle";
 import { syncHud, syncPowerupHud, syncComboHud, syncFuelHud } from "./hud";
 import { renderKilledRow, stopParade } from "./killedParade";
 import { recordHighlightFrame } from "./highlightTimeline";
@@ -62,7 +62,7 @@ import { emitExplosion, emitCometExplosion } from "./particleBursts";
 import { musicDtForFrame } from "./slowMo";
 import { hideScoreEntry, isScoreEntryBlockingEnter, showScoreEntry, tickLeaderboardKeyRepeat } from "./scoreEntry";
 import { showGameOverIntro } from "./gameOverIntro";
-import { isDown, wasPressed, TUTORIAL_CONTROL_ACTIONS } from "./controlBindings";
+import { isDown, wasPressed, CORE_CONTROL_ACTIONS } from "./controlBindings";
 import { tickLaserShot, FIRE_FLASH_DECAY } from "./laserShot";
 import { handleBombs } from "./bombShot";
 import { setShotLife, shotLife } from "../ship/shipWeapons";
@@ -648,69 +648,23 @@ const switchFullHaloSong = (game: Game) => {
     () => switchFullHaloSong(game));
 };
 
-// seconds the reticule must rest on a first-beat dot to clear the hover gate. Mirrors the basic
-//   drift-shot lock time (HOVER_RING_FILL_SEC) so the tutorial progress bar fills in lockstep
-//   with the visible ring; kept as a separate literal rather than imported from the renderer.
-const TUTORIAL_HOVER_SEC = 0.5;
-
-// Guided-tutorial spawn machine. Holds exactly one small practice rock (respawns
-//   when killed) and watches the two gates: hover a first-beat dot for 1s, then
-//   land one on-beat hit (set in killEffects). Clearing both graduates to the
-//   big-asteroid phase: one large rock at a time, respawning on clear, until
-//   the hint progression finishes (stage 0). The hover gate reads the ship's
-//   hover-ring timer.
-const tickTutorialSpawn = (game: Game) => {
-  if (!game.tutorialActive) return;
-  if (game.tutorialFireHitDone) {
-    // big phase. Once the hint progression finishes (stage 0), the next time
-    //   the field empties we kick off the real Wave 1 — fresh spawn + the
-    //   standard "Wave 1" title flash, as if the tutorial were a warm-up.
-    if (game.asteroids.length === 0) {
-      if (game.firstWaveHintStage === 0) {
-        game.tutorialActive = false;
-        spawnWave(game);
-        showWaveAnnounce(game);
-      } else {
-        spawnTutorialBig(game);
-      }
-    }
-    return;
-  }
-  if (game.firstWaveHintStage === 1) {
-    tickControlsGate(game);
-  } else if (game.firstWaveHintStage === 3) {
-    // drift/hold gate: reticule rested on a first-beat dot for a full second.
-    const hoverStart = game.ship.hoverDotRingState.hoverStartBeatTime;
-    const elapsed = hoverStart === null ? 0 : game.perceivedBeatTime - hoverStart;
-    emitTutorialHoverProgress(Math.max(0, Math.min(1, elapsed / TUTORIAL_HOVER_SEC)));
-    if (elapsed >= TUTORIAL_HOVER_SEC) setFirstWaveHintStage(game, 4);
-  }
-  if (game.asteroids.length === 0) spawnTutorialSmall(game);
-};
-
-// controls gate: tracks per-key usage of the TUTORIAL_CONTROLS keys so each glyph
-//   fades the moment its own key is pressed. Tutorial mode (stage 1) advances to
-//   stage 2 once every key is used; normal mode just dismisses the start-of-run hint.
+// controls gate: tracks per-key usage of the CORE_CONTROLS keys so each glyph
+//   fades the moment its own key is pressed, and dismisses the start-of-run hint
+//   once every key is used.
 const tickControlsGate = (game: Game) => {
-  const used = game.tutorialControlsUsed;
+  const used = game.coreControlsUsed;
   let changed = false;
-  for (const action of TUTORIAL_CONTROL_ACTIONS) {
+  for (const action of CORE_CONTROL_ACTIONS) {
     if (!used[action] && isDown(game.input, action)) {
       used[action] = true;
       changed = true;
     }
   }
-  if (changed) emitTutorialControls(used);
-  if (TUTORIAL_CONTROL_ACTIONS.every((action) => used[action])) {
-    if (game.tutorialActive && game.firstWaveHintStage === 1) {
-      setFirstWaveHintStage(game, 2);
-    } else {
-      dismissControlsHint(game);
-    }
-  }
+  if (changed) emitCoreControlsUsed(used);
+  if (CORE_CONTROL_ACTIONS.every((action) => used[action])) dismissControlsHint(game);
 };
 
-// Fades the normal-mode start-of-run controls hint.
+// Fades the start-of-run controls hint.
 const dismissControlsHint = (game: Game) => {
   if (!game.controlsHintActive) return;
   game.controlsHintActive = false;
@@ -881,7 +835,6 @@ const updatePlaying = (game: Game, dt: number) => {
     lastBeatResnapAt: game.lastBeatResnapAt,
   });
   tickBeatIntensityRamp(game, dt);
-  tickTutorialSpawn(game);
   if (game.controlsHintActive) tickControlsGate(game);
   const bulletsBeforeShipUpdate = game.bullets.length;
   game.ship.setCombo(game.beatCombo);
@@ -971,7 +924,7 @@ const updatePlaying = (game: Game, dt: number) => {
   syncPowerupHud(game);
   syncFuelHud(game);
   // A rock still climbing back out of a warp counts as on the field.
-  if (game.asteroids.length === 0 && game.warpIns.length === 0 && !game.betaMode && !game.waveTransitioning && !game.tutorialActive) advanceWave(game);
+  if (game.asteroids.length === 0 && game.warpIns.length === 0 && !game.betaMode && !game.waveTransitioning) advanceWave(game);
   tickHoverLock(game);
   captureOrAssertCheckpoint(game);
 };
@@ -1140,20 +1093,6 @@ export const registerOnBeatFire = (game: Game) => {
     game.beatCombo = 1;
     if (game.maxCombo < 1) game.maxCombo = 1;
     syncHud(game);
-  }
-  if (game.firstWaveHintStage === 2) {
-    // fire-on-the-beat stage: 3 on-beat fires → advance to drift/hover (stage 3).
-    game.firstWaveOnBeatFireCount += 1;
-    emitFirstWaveHintProgress(game.firstWaveOnBeatFireCount);
-    if (game.firstWaveOnBeatFireCount >= 3) setFirstWaveHintStage(game, 3);
-  } else if (game.firstWaveHintStage === 4 && !game.firstWaveHintSubVisible) {
-    // fire-and-hit stage: first on-beat *fire* (hit or not) reveals the targeting
-    //   sub-line; the three diamonds are independently gated on on-beat *hits*.
-    setFirstWaveHintSubVisible(game, true);
-  } else if (game.firstWaveHintStage === 5) {
-    // build-to-4x stage. 0→1 priming step mirrors into the row. Diamonds start at
-    //   2x (diamond N = rhythm N+1), so priming alone leaves the row at 0.
-    emitFirstWaveHintRhythmProgress(Math.max(0, Math.min(game.beatCombo - 1, 3)));
   }
 };
 
@@ -1587,18 +1526,12 @@ export const advanceWave = (game: Game, targetWave?: number, extraSpawnDelaySec 
   const finalRhythm = Math.max(1, game.beatCombo);
   const bestStreak = game.bestStreakThisWave;
   const driftBonuses = game.driftBonusesThisWave;
-  // Rookie warm-up: clearing the single rock (stage 1) holds at internal wave 1
-  //   to show the single crystal (stage 2); clearing that advances normally.
-  //   Both clears are titled "Wave Complete" with no number. A wave-skip
-  //   (explicit targetWave) never counts as a warm-up clear.
-  const inWarmup = targetWave === undefined && completedWave === 1 && game.warmupCrystalStage !== 0;
-  const nextStage = inWarmup && game.warmupCrystalStage === 1 ? 2 : 0;
-  const holdForWarmupCrystal = inWarmup && game.warmupCrystalStage === 1;
-  const nextWave = targetWave ?? (holdForWarmupCrystal ? completedWave : completedWave + 1);
-  // A player who clears Wave 1 without touching every control shouldn't keep
-  //   staring at the controls pane — force the fade (and release the hints
-  //   queued behind it) at the wave boundary.
-  if (displayWave(completedWave) >= 1) dismissControlsHint(game);
+  const nextWave = targetWave ?? completedWave + 1;
+  // A player who clears the opening waves without touching every control
+  //   shouldn't keep staring at the controls pane — force the fade (and release
+  //   the hints queued behind it) at the wave boundary. The rookie intro's
+  //   first waves hold only a target or three, so rookies get three to try.
+  if (displayWave(completedWave) >= (game.rookieIntro ? 3 : 1)) dismissControlsHint(game);
   game.sound.play("waveClear");
   game.sound.play("pulsarHum");
   game.pulsar.waveClear();
@@ -1614,12 +1547,9 @@ export const advanceWave = (game: Game, targetWave?: number, extraSpawnDelaySec 
   //   whole summary on the same grid the bgBeat pulse plays on.
   const bonus = (maxRhythm + finalRhythm + driftBonuses + bestStreak) * 100;
   const schedule = buildSummarySchedule(game.beatTime, bonus, extraSpawnDelaySec);
-  showWaveSummary(game, schedule, displayWave(completedWave), maxRhythm, finalRhythm, bestStreak, driftBonuses, inWarmup);
+  showWaveSummary(game, schedule, displayWave(completedWave), maxRhythm, finalRhythm, bestStreak, driftBonuses);
   beginWaveTransition(game, schedule, () => {
     game.wave = nextWave;
-    // Step the warm-up stage before spawnWave so it spawns the right target
-    //   (crystal on stage 2), then clears so wave 2+ behave normally.
-    if (inWarmup) game.warmupCrystalStage = nextStage;
     // opening rocks' speed keys off the peak combo of the wave just cleared, not
     //   the live combo at spawn (which a death or whiff may have already reset).
     game.waveStartRhythm = game.maxComboThisWave;

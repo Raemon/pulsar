@@ -78,14 +78,14 @@ export type WaveSkipState = {
 const skipCfg = () => CFG.skipWormhole;
 
 // A player kill tears a skip portal aligned to the alien's flight path. Not in
-// the beta/tutorial sandboxes, not once the wave is already over, and never on
+// the beta sandbox, not once the wave is already over, and never on
 // a boss wave — the portal must not shortcut the boss fight. A Warp Cannon kill
 // tears it where the shot struck, already part-open (`openFrom`), and the alien
 // falls into it — hence the returned portal (null when none opened).
 export const maybeSpawnSkipPortal = (
   game: Game, al: Alien, at: { x: number; y: number } = al.pos, openFrom = 0,
 ): Wormhole | null => {
-  if (game.betaMode || game.tutorialActive || game.waveTransitioning) return null;
+  if (game.betaMode || game.waveTransitioning) return null;
   if (isBossWave(game.wave)) return null;
   const [lo, hi] = skipCfg().skips[al.size];
   const skip = lo + Math.floor(rng() * (hi - lo + 1));

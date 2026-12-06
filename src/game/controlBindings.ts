@@ -71,14 +71,14 @@ export const ACTION_LABELS: Record<ControlAction, string> = {
   precisionTurn: "Precise turn (hold)",
 };
 
-// Canonical controls shown in the tutorial / start-of-run controls hint. One row per
+// Canonical controls shown in the start-of-run controls hint. One row per
 //   label; each key glyph in a row is bound to its own action and fades the moment
 //   that specific key is pressed. The whole pane retires once every key across every
 //   row has been used. Used both to render the pane and to gate its dismissal so the
 //   two can never drift apart.
-export type TutorialKey = { action: ControlAction; glyph: string };
-export type TutorialControl = { label: string; keys: TutorialKey[] };
-export const TUTORIAL_CONTROLS: TutorialControl[] = [
+export type CoreControlKey = { action: ControlAction; glyph: string };
+export type CoreControl = { label: string; keys: CoreControlKey[] };
+export const CORE_CONTROLS: CoreControl[] = [
   { label: "thrust", keys: [{ action: "thrust", glyph: "↑" }] },
   { label: "reverse", keys: [{ action: "reverse", glyph: "↓" }] },
   { label: "rotate", keys: [{ action: "rotateLeft", glyph: "←" }, { action: "rotateRight", glyph: "→" }] },
@@ -86,11 +86,11 @@ export const TUTORIAL_CONTROLS: TutorialControl[] = [
   { label: "fire", keys: [{ action: "fire", glyph: "space" }] },
 ];
 // Flat list of every action shown in the pane, in display order.
-export const TUTORIAL_CONTROL_ACTIONS: ControlAction[] = TUTORIAL_CONTROLS.flatMap((c) => c.keys.map((k) => k.action));
+export const CORE_CONTROL_ACTIONS: ControlAction[] = CORE_CONTROLS.flatMap((c) => c.keys.map((k) => k.action));
 // Per-key usage; a key's glyph fades once its action is used, pane retires when all are.
-export type TutorialControlsUsed = Partial<Record<ControlAction, boolean>>;
-export const emptyTutorialControlsUsed = (): TutorialControlsUsed =>
-  Object.fromEntries(TUTORIAL_CONTROL_ACTIONS.map((a) => [a, false])) as TutorialControlsUsed;
+export type CoreControlsUsed = Partial<Record<ControlAction, boolean>>;
+export const emptyCoreControlsUsed = (): CoreControlsUsed =>
+  Object.fromEntries(CORE_CONTROL_ACTIONS.map((a) => [a, false])) as CoreControlsUsed;
 
 let cached: Bindings | null = null;
 

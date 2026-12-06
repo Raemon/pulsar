@@ -115,12 +115,6 @@ export const loseCombo = (game: Game, sourcePos?: Vec, reason: "fire" | "hit" = 
   }
   rebaseBeatEval(game);
   syncComboHud(game);
-  // build-to-4x diamond row mirrors live rhythm; an off-beat fire wipes both.
-  //   Dispatched inline (no lifecycle.ts import) to avoid the cycle between
-  //   rhythmGate.ts and lifecycle.ts.
-  if (game.firstWaveHintStage === 5) {
-    window.dispatchEvent(new CustomEvent("first-wave-hint:rhythmProgress", { detail: { count: 0 } }));
-  }
 };
 
 // Off-beat fires now drop the combo immediately (registerOffBeatFire), so the
