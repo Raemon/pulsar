@@ -1,7 +1,7 @@
 import { Vec, v, mul, sub, len, rand, pick, TAU, addScaledMut, circleHit, wrapMut } from "./vec";
 import { ENTITY_CONFIG } from "./game/entityConfig";
 import { OCTAHEDRON_EDGES, projectOctahedron } from "./octahedron";
-import { SIDE_THRUST_ALWAYS_ON } from "./ship/shipPhysics";
+import { SIDE_THRUST_ALWAYS_ON } from "./ship/sideThrust";
 
 // Powerup kinds. The canister doesn't reveal which one it holds — the
 // player finds out on pickup.

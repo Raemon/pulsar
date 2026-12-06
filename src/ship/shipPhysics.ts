@@ -11,18 +11,13 @@ import { isDown } from "../game/controlBindings";
 import { FUEL_MODE_ENABLED, FUEL_THRUST_DRAIN, FUEL_SIDE_DRAIN, FUEL_RECHARGE, FUEL_RECHARGE_INTERVAL } from "../game/fuel";
 import { BEAT_GRID } from "../game/rhythmConstants";
 import { warpChargeAt, cancelWarpCharge } from "../game/warpCharge";
+import { SIDE_THRUST_ALWAYS_ON } from "./sideThrust";
 
 const ENGINE_SOUNDS_ENABLED = false;
 
 // Flip to true to cap the ship's velocity at ship.maxSpeed; false lets
 // Newtonian drift accelerate without limit.
 const TOP_SPEED_ENABLED = true;
-
-// Flip to true to give every ship side thrust from the start, ignoring the
-// sideEngines powerup gate. Flip back to false to return it to an upgrade.
-// Same flag also pulls the sideEngines powerup from the drop pool (see
-// Canister.POWERUP_KINDS) so the two never disagree.
-export const SIDE_THRUST_ALWAYS_ON = true;
 
 // Drift-aim fine-control: an input that BEGINS while the reticule is hovering a Next Beat Target
 // starts slowed, then ramps back to full speed as you keep holding it. Inputs already in flight
