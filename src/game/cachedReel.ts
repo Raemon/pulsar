@@ -62,7 +62,7 @@ const CLASSES: Record<string, { prototype: object }> = {
 // Game fields the clip carries but must not take over: they steer the title
 //   screen's own flow (start, calibration, leaderboard, settings), not what is
 //   drawn.
-const KEEP_LIVE = /^(state|w|h|dpr|startPending|settingsOpen|debugMode|betaMode|runSeed|hasSpawnedFirstLevel|beatIntensityRamp|titleReel)$|^(leaderboard|parade|replay|tutorial|intro|calibrat|firstWave|controlsHint|pilotLog|aimHint|scoreSubmit|lastRunScore|showNeighborhood)/;
+const KEEP_LIVE = /^(state|w|h|dpr|startPending|settingsOpen|debugMode|betaMode|runSeed|hasSpawnedFirstLevel|beatIntensityRamp|titleReel)$|^(leaderboard|parade|replay|coreControls|intro|calibrat|controlsHint|pilotLog|aimHint|scoreSubmit|lastRunScore|showNeighborhood)/;
 
 // Canvases an entity bakes in its constructor aren't in the clip (they're
 //   pixels, not state); bake them once the entity's recorded fields are in.
