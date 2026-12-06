@@ -12,7 +12,7 @@ import { BEAT_GRID, BEAT_WINDOW } from "./rhythmConstants";
 // light: every shield glows warm from the gold inside it, and each beat runs
 // outward through the layers — the gold flares, then the pieces inside, then a
 // wave crosses the outer field and reaches its rim on the beat, the instant the
-// shield lets a hit through, and leaves as a ring that relaxes into a circle.
+// shield lets a hit through, and leaves as a soft glow easing outward.
 // Everything paints in the cube's square frame (Asteroid.squareTilt), where the
 // rock's radius is the half-side and the corners sit at (±R, ±R). Live state
 // comes from the beatShieldClock field tickBeatShields copies onto the rock.
@@ -32,8 +32,16 @@ const SHELL_ROUND = 0.08;
 // never touch each other or the rim at any angle.
 const PIECE_SCALE = 0.36;
 const PIECE_GAP = 0.04;
-// A blue ghost is faint by construction; the solid gold needs holding back more.
-const pieceAlpha = (piece: AsteroidKind): number => (piece === "beatShieldCrystalTiny" ? 0.38 : 0.5);
+// How a shield shows its pieces. A blue ghost is faint by construction. The gold
+// is drawn thin and then added back as light, and skips the shield's glaze, so it
+// stays warm instead of mixing with the blue toward olive.
+type PieceLook = { alpha: number; glow: number; glaze: boolean; added: number };
+const pieceLook = (piece: AsteroidKind): PieceLook =>
+  piece === "beatShieldCrystalTiny"
+    ? { alpha: 0.28, added: 0.18, glow: 0.16, glaze: false }
+    : { alpha: 0.5, added: 0, glow: 0.08, glaze: true };
+// The lit rim's core lightness: ruby runs darker so it stays ruby, not neon pink.
+const rimLightness = (kind: AsteroidKind): number => (kind === "beatShieldCrystal" ? 66 : 82);
 // How long the spin lingers square around each beat (0 = steady, 1 = stops dead).
 const SPIN_DWELL = 0.4;
 // The beat's cascade, in seconds from the beat: the gold, then the pieces, then
@@ -42,7 +50,7 @@ const RELIC_PEAK = -0.16;
 const PIECE_PEAK = -0.08;
 const WAVE_START = -0.1;
 const WAVE_FADE_IN = 0.03;
-const SHED_LIFE = 0.25;
+const SHED_LIFE = 0.18;
 
 const pieceKind = (kind: AsteroidKind): AsteroidKind | null =>
   kind === "beatShieldCrystal" ? "beatShieldCrystalSmall"
@@ -244,16 +252,19 @@ const paintShieldField = (ctx: CanvasRenderingContext2D, h: number, H: number) =
 };
 
 // The shield's near side, over its pieces: a tinted glaze, deepest in the
-// middle, so the pieces sit behind glass, and a soft underlay for the rim.
-const paintShieldFront = (ctx: CanvasRenderingContext2D, h: number, H: number) => {
+// middle, so the pieces sit behind glass (left off over gold), and a soft
+// underlay for the rim.
+const paintShieldFront = (ctx: CanvasRenderingContext2D, h: number, H: number, glazed: boolean) => {
   ctx.save();
   ctx.globalCompositeOperation = "source-over";
   traceShell(ctx, h);
-  const glaze = ctx.createRadialGradient(0, 0, 0, 0, 0, h * 1.2);
-  glaze.addColorStop(0, `hsla(${H}, 60%, 35%, 0.12)`);
-  glaze.addColorStop(1, `hsla(${H}, 60%, 35%, 0.03)`);
-  ctx.fillStyle = glaze;
-  ctx.fill();
+  if (glazed) {
+    const glaze = ctx.createRadialGradient(0, 0, 0, 0, 0, h * 1.2);
+    glaze.addColorStop(0, `hsla(${H}, 60%, 35%, 0.12)`);
+    glaze.addColorStop(1, `hsla(${H}, 60%, 35%, 0.03)`);
+    ctx.fillStyle = glaze;
+    ctx.fill();
+  }
   ctx.globalCompositeOperation = "lighter";
   ctx.lineWidth = 3;
   ctx.strokeStyle = `hsla(${H}, 90%, 60%, 0.18)`;
@@ -264,12 +275,12 @@ const paintShieldFront = (ctx: CanvasRenderingContext2D, h: number, H: number) =
 // The shield's light, given in its own frame: the rim's bright stroke, strongest
 // on the lit side, a soft sheen across the near half, and a glint on whichever
 // corners face the light.
-const paintShieldLight = (ctx: CanvasRenderingContext2D, h: number, H: number, light: Light) => {
+const paintShieldLight = (ctx: CanvasRenderingContext2D, h: number, H: number, light: Light, rimL: number) => {
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   const rim = ctx.createLinearGradient(light.x * h, light.y * h, -light.x * h, -light.y * h);
-  rim.addColorStop(0, `hsla(${H - 10}, 90%, 82%, 0.85)`);
-  rim.addColorStop(1, `hsla(${H - 4}, 90%, 72%, 0.4)`);
+  rim.addColorStop(0, `hsla(${H - 2}, 95%, ${rimL}%, 0.85)`);
+  rim.addColorStop(1, `hsla(${H}, 90%, ${rimL - 10}%, 0.4)`);
   ctx.lineWidth = 1.2;
   ctx.strokeStyle = rim;
   traceShell(ctx, h - 0.6);
@@ -306,8 +317,8 @@ const paintShieldLight = (ctx: CanvasRenderingContext2D, h: number, H: number, l
   ctx.restore();
 };
 
-// A piece as seen inside its shield: a ghost of a blue shield holding two gold
-// embers, or a ghost of the gold relic.
+// A piece as seen inside its shield: a ghost of a blue shield holding two faint
+// gold squares in a soft glow, or a ghost of the gold relic.
 const paintPieceGhost = (ctx: CanvasRenderingContext2D, kind: AsteroidKind, q: number) => {
   const H = hueOf(kind);
   if (!pieceKind(kind)) {
@@ -329,15 +340,15 @@ const paintPieceGhost = (ctx: CanvasRenderingContext2D, kind: AsteroidKind, q: n
   }
   ctx.restore();
   for (const slot of pieceSlots(q)) {
-    const r = q * 0.32;
+    const r = q * 0.5;
     const ember = ctx.createRadialGradient(slot.x, slot.y, 0, slot.x, slot.y, r);
-    ember.addColorStop(0, `hsla(${RELIC_HUE - 2}, 100%, 65%, 0.35)`);
+    ember.addColorStop(0, `hsla(${RELIC_HUE - 2}, 100%, 65%, 0.2)`);
     ember.addColorStop(1, `hsla(${RELIC_HUE - 2}, 100%, 65%, 0)`);
     ctx.fillStyle = ember;
     ctx.fillRect(slot.x - r, slot.y - r, r * 2, r * 2);
-    const core = q * 0.11;
-    ctx.fillStyle = `hsla(${RELIC_HUE + 2}, 100%, 72%, 0.7)`;
-    ctx.fillRect(slot.x - core, slot.y - core, core * 2, core * 2);
+    const half = q * PIECE_SCALE;
+    ctx.fillStyle = `hsla(${RELIC_HUE}, 95%, 60%, 0.25)`;
+    ctx.fillRect(slot.x - half, slot.y - half, half * 2, half * 2);
   }
   ctx.lineWidth = 1;
   ctx.strokeStyle = `hsla(${H - 10}, 85%, 78%, 0.5)`;
@@ -372,7 +383,8 @@ const bakedPerKind = (paintFor: (kind: AsteroidKind, h: number) => Baked) => {
 };
 
 const fieldSprite = bakedPerKind((kind, h) => bake(h * 1.2 + 4, (ctx) => paintShieldField(ctx, h, hueOf(kind))));
-const frontSprite = bakedPerKind((kind, h) => bake(h + 4, (ctx) => paintShieldFront(ctx, h, hueOf(kind))));
+const frontSprite = bakedPerKind((kind, h) =>
+  bake(h + 4, (ctx) => paintShieldFront(ctx, h, hueOf(kind), pieceLook(pieceKind(kind)!).glaze)));
 const hexSprite = bakedPerKind((kind, h) => bake(h + 2, (ctx) => paintHexes(ctx, h, hueOf(kind), 0.9, 0.8)));
 // Keyed by the shell: its piece at the size it shows inside that shell.
 const pieceSprite = bakedPerKind((kind, h) => {
@@ -403,22 +415,23 @@ const rimFlare = (s: number): number => pulse(s, 0, 0.05, 0.1);
 const renderPieces = (ctx: CanvasRenderingContext2D, a: Asteroid, s: number) => {
   const h = a.radius;
   const sprite = pieceSprite(a.kind, h);
-  const alpha = pieceAlpha(pieceKind(a.kind)!);
+  const look = pieceLook(pieceKind(a.kind)!);
   const theta = spinAngle(a.beatShieldClock);
   const relicLight = pulse(s, RELIC_PEAK, 0.05, 0.08);
   const pieceLight = 0.5 * pulse(s, PIECE_PEAK, 0.05, 0.08) + (Math.abs(s) < BEAT_WINDOW ? 0.15 : 0);
   ctx.globalCompositeOperation = "lighter";
-  for (const slot of pieceSlots(h)) drawGlow(ctx, slot.x, slot.y, h * 0.32, RELIC_HUE - 2, 0.08 + 0.3 * relicLight);
+  for (const slot of pieceSlots(h)) drawGlow(ctx, slot.x, slot.y, h * 0.32, RELIC_HUE - 2, look.glow + 0.3 * relicLight);
   pieceSlots(h).forEach((slot, i) => {
     ctx.save();
     ctx.translate(slot.x, slot.y);
     ctx.rotate(i === 0 ? theta : -theta);
     ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = look.alpha;
     blit(ctx, sprite);
-    if (pieceLight > 0.01) {
+    const added = look.added + pieceLight;
+    if (added > 0.01) {
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = pieceLight;
+      ctx.globalAlpha = added;
       blit(ctx, sprite);
     }
     ctx.restore();
@@ -461,21 +474,24 @@ const renderFieldWave = (ctx: CanvasRenderingContext2D, a: Asteroid, s: number) 
   }
 };
 
-// After the beat the energy leaves as a soft ring that eases out and relaxes
-// from the cube's square into a circle.
+// After the beat the shield's energy leaves as a soft glow that eases a little
+// way out, its corners softening as it goes.
 const renderShedRing = (ctx: CanvasRenderingContext2D, a: Asteroid, s: number) => {
   if (s <= 0 || s > SHED_LIFE) return;
   const h = a.radius;
   const v = s / SHED_LIFE;
   const e = 1 - (1 - v) * (1 - v);
-  const r = h * (1 + 0.5 * e);
-  const round = h * SHELL_ROUND + (r - h * SHELL_ROUND) * e;
+  const r = h * (1 + 0.3 * e);
+  const round = h * SHELL_ROUND + (r * 0.35 - h * SHELL_ROUND) * e;
+  const fade = (1 - v) * (1 - v);
   ctx.globalCompositeOperation = "lighter";
-  ctx.lineWidth = h * (0.06 - 0.045 * e);
-  ctx.strokeStyle = `hsla(${a.hue - 10}, 100%, 78%, ${(0.35 * (1 - v)).toFixed(3)})`;
-  ctx.beginPath();
-  addRounded(ctx, r, round);
-  ctx.stroke();
+  for (const [width, alpha] of [[0.16, 0.05], [0.08, 0.08], [0.03, 0.14]]) {
+    ctx.lineWidth = h * width;
+    ctx.strokeStyle = `hsla(${a.hue - 6}, 100%, 62%, ${(alpha * fade).toFixed(3)})`;
+    ctx.beginPath();
+    addRounded(ctx, r, round);
+    ctx.stroke();
+  }
 };
 
 // The relic on the beat: a cream bloom from its table, a warm halo, its rim
@@ -567,12 +583,12 @@ export const renderBeatShield = (ctx: CanvasRenderingContext2D, a: Asteroid) => 
   if (isShield) {
     renderPieces(ctx, a, s);
     blit(ctx, frontSprite(a.kind, a.radius));
-    paintShieldLight(ctx, a.radius, a.hue, rotateLight(WORLD_LIGHT, -(a.rotation + tilt)));
+    paintShieldLight(ctx, a.radius, a.hue, rotateLight(WORLD_LIGHT, -(a.rotation + tilt)), rimLightness(a.kind));
     renderFieldWave(ctx, a, s);
+    renderShedRing(ctx, a, s);
   } else {
     renderRelic(ctx, a, s, rotateLight(WORLD_LIGHT, -tilt), a.rotation + tilt);
   }
-  renderShedRing(ctx, a, s);
   renderDeflect(ctx, a, isShield);
   ctx.restore();
 };
