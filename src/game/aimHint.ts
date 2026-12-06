@@ -106,8 +106,9 @@ export const updateAimHint = (game: Game, dt: number) => {
 //   "Aim for the target. / Hit on the beat." at that cube's reticule. True when it took
 //   the hit over; a cube with no reticule to bloom around waits for the next hit.
 //   Through EARLY_PIECE_HINT_WAVES (the rookie intro, display waves 1–6) the same
-//   lesson repeats on every split piece: each one's first off-beat hit shows the
-//   shield tip, its second points the hint at it.
+//   lesson repeats on every cube below the big tier (the intro's blue cubes and
+//   every split piece): each one's first off-beat hit shows the shield tip, its
+//   second points the hint at it.
 //   Only one cube is a hint target at a time — a new one waits until it's destroyed.
 const BEAT_CUBE_HITS_BEFORE_HINT = 2;
 const EARLY_PIECE_HINT_WAVES = 7;

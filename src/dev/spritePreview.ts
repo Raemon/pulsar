@@ -12,7 +12,7 @@
 // something out of Game to preview a body, lift that state onto the entity
 // rather than booting the engine here.
 import { Asteroid, AsteroidKind, AsteroidSize, isBeatShieldKind } from "../Asteroid";
-import { BEAT_GRID, BEAT_WINDOW } from "../game/rhythmConstants";
+import { BEAT_GRID } from "../game/rhythmConstants";
 import { Alien, AlienSize } from "../Alien";
 import { Canister, PowerupKind } from "../Canister";
 import { Gem } from "../Gem";
@@ -53,6 +53,12 @@ const previewTau = (opts: ViewOptions): number | null => {
   if (!opts.phase) return null;
   const time = performance.now() / 1000;
   return time - Math.round(time / BEAT_GRID) * BEAT_GRID;
+};
+
+// The beat cube's whole clock, not just the offset: its pieces turn with it.
+const previewBeatClock = (opts: ViewOptions): number => {
+  if (PINNED_TAU !== null) return PINNED_TAU;
+  return opts.phase ? performance.now() / 1000 : BEAT_GRID / 2;
 };
 
 const lit = (body: BeatLitBody) => (ctx: CanvasRenderingContext2D) => paintBeatLight(ctx, body);
@@ -149,9 +155,8 @@ const makeAsteroid = (group: string, kind: AsteroidKind, size: AsteroidSize): Su
         a.beatFlash = Math.max(0, 1 - cycle * 2.6);
         a.haloEcho = Math.max(0, 1 - cycle * 0.85);
       }
-      // The beat shield, opening and closing on a fake beat clock.
-      const tau = previewTau(opts);
-      if (isBeatShieldKind(a.kind) && tau !== null) a.beatShieldPhase = tau / BEAT_WINDOW;
+      // The beat shield's wave and turning pieces, on a fake beat clock.
+      if (isBeatShieldKind(a.kind)) a.beatShieldClock = previewBeatClock(opts);
     },
   };
 };
