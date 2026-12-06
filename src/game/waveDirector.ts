@@ -11,7 +11,6 @@ import { stageEntrance, audiblePos } from "./entrance";
 import { newWaveEventSchedule, maybeSchedule, scheduleAt } from "./waveEvents";
 import { startShockwave } from "./shockwave";
 import { startSlowMo } from "./slowMo";
-import { emitCrackParticles } from "./particleBursts";
 import { alignVelocityToRhythm, BeatClaimSet, newBeatClaimSet } from "./rhythmTrajectory";
 import { citadelCycleLen, citadelFadeLen, superBassInterval } from "./bassClock";
 import { ENTITY_CONFIG as CFG } from "./entityConfig";
@@ -149,8 +148,7 @@ export const isBossWave = (wave: number): boolean => BOSS_WAVES.includes(wave);
 export const isBossForeshadowWave = (wave: number): boolean => BOSS_FORESHADOW_WAVES.includes(wave);
 
 // internal wave numbering stays 1-based (so all the wave >= N gates keep working);
-// the player-facing label is shifted down by one, leaving "Wave 0" to the
-// guided tutorial.
+// the player-facing label is shifted down by one, so runs open on "Wave 1".
 export const displayWave = (wave: number): number => wave - 1;
 
 // Display Wave 1, where every run's real play opens.
@@ -460,27 +458,6 @@ export const spawnGemSwarmEvent = (game: Game, countOverride?: number) => {
 //   solidCrystalSmall rolls so each fresh rock takes a distinct beat slot —
 //   the result is a steady beat-by-beat target procession the player can
 //   combo through.
-// Tutorial: a single small practice rock, rhythm-aligned like a normal spawn so
-//   its first-beat dot is meaningful, with a little materialize puff so a respawn
-//   reads as "a fresh one drifts in".
-export const spawnTutorialSmall = (game: Game) => {
-  // The guided tutorial is the rookie's "first level"; consume the flag so the
-  //   first real density wave after graduation streaks in normally.
-  game.hasSpawnedFirstLevel = true;
-  const a = spawnAsteroidAway(game, undefined, "small", newBeatClaimSet());
-  game.asteroids.push(a);
-  emitCrackParticles(game.particles, a, true);
-};
-
-// Post-graduation tutorial spawn: one large rock at a time, respawning on clear
-//   until the player finishes the hint progression. Avoids the difficulty cliff
-//   of jumping straight from one small practice rock to the full 3-big wave.
-export const spawnTutorialBig = (game: Game) => {
-  const a = spawnAsteroidAway(game, undefined, "large", newBeatClaimSet());
-  game.asteroids.push(a);
-  emitCrackParticles(game.particles, a, true);
-};
-
 export const spawnWave = (game: Game) => {
   game.asteroids = [];
   game.canisters = [];
@@ -489,8 +466,7 @@ export const spawnWave = (game: Game) => {
   game.waveEvents = newWaveEventSchedule();
   game.waveElapsed = 0;
 
-  // First wave the player actually flies (display wave 1 off the Start button;
-  //   the guided tutorial's practice rock claims it instead). Consumed here so
+  // First wave the player actually flies (display wave 1). Consumed here so
   //   only that opener gets the centre-out drift spawn — every later wave
   //   resumes streaking in from the edges.
   const isFirstLevel = !game.hasSpawnedFirstLevel;

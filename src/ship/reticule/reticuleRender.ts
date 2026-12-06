@@ -3,7 +3,7 @@ import type { Sound } from "../../Sound";
 import { Vec, add, mul, TAU } from "../../vec";
 import { computeConeFrame } from "./coneGeometry";
 import { paintConeBackground, paintRangeArcs } from "./radarCone";
-import { paintTrajectoryPreviews, ReticuleTarget, TrajectoryTrackMap, AimHintRender, computeBeatPulseBoost, computeBeatStrike, beatStrikeAt, whitenHsl, expireHoverZoneHintIfHoverEnded, paintHoverZoneHint, nearestFirstBeatDot, wrapReticuleVec } from "./trajectoryPreview";
+import { paintTrajectoryPreviews, ReticuleTarget, TrajectoryTrackMap, AimHintRender, computeBeatPulseBoost, computeBeatStrike, beatStrikeAt, whitenHsl, nearestFirstBeatDot, wrapReticuleVec } from "./trajectoryPreview";
 import {
   reticuleOverlapsAnyTarget,
   paintAimDiscs,
@@ -93,8 +93,7 @@ type ReticuleState = {
   hoverDotRings: HoverRingState[];
 };
 
-// 16 arcs filled evenly across HOVER_RING_FILL_SEC — completion lines up with the tutorial
-// gate (fill + completion-flare animation = TUTORIAL_HOVER_SEC).
+// 16 arcs filled evenly across HOVER_RING_FILL_SEC.
 const HOVER_DOT_COUNT = 16;
 // each slot is TAU/16; arc fills half the slot so arc-length == gap-length around the ring.
 const HOVER_ARC_SWEEP = (TAU / HOVER_DOT_COUNT) * 0.5;
@@ -125,8 +124,7 @@ const HOVER_DOT_FADEOUT_SEC = 0.1;
 const HOVER_DOT_HSL_UNARMED = "0, 0%, 100%";
 const HOVER_DOT_HSL_ARMED = "48, 100%, 70%";
 // lock flare: brightens the dot-ring arcs briefly at lock acquisition. Marks "lock acquired"
-// — the octave-up hum starts here too. Tutorial gate fires on elapsed >= TUTORIAL_HOVER_SEC
-// independently; the flare visual can outrun it.
+// — the octave-up hum starts here too.
 const HOVER_FLARE_SEC = 0.7;
 const HOVER_FLARE_PEAK_BOOST = 4.0;
 // white center-flash on lock — soft swell rather than a hard pop so the player's ear stays
@@ -652,7 +650,6 @@ export const renderShipReticules = (
   ship: Ship, state: ReticuleState,
   ctx: CanvasRenderingContext2D, beatGrid: number, w: number, h: number,
   targets: ReadonlyArray<ReticuleTarget>, beatTime: number,
-  tutorialHighlight: boolean = false,
   sound: Sound | null = null,
   // beatTime here is the latency-shifted (perceived) clock that all the visuals ride.
   //   The hum's accent, by contrast, is *audio* and must land with the rest of the
@@ -705,7 +702,7 @@ export const renderShipReticules = (
   const trajectoryResult = paintTrajectoryPreviews({
     ctx, apex, beatGrid, beatTime, w, h, frame, reticulePos: primaryReticule,
     reticulesBySlot, aimCircleCenter, aimCircleRadius,
-    trajectoryTracks: state.trajectoryTracks, tutorialHighlight,
+    trajectoryTracks: state.trajectoryTracks,
     hoverZoneEnterBySlot: state.hoverDotRings.map(r => r.zoneEnterBeatTime),
     collisionRadiusOnBeat, aimHint,
   }, targets);
@@ -728,7 +725,7 @@ export const renderShipReticules = (
       if (!ship.bombInPlay && slot === 1) paintBombBlastPreview(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha);
       continue;
     }
-    paintAimDiscs(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha, overlaps, onFirstBeatDot, tutorialHighlight, slot, beatStrike * cooldownDim);
+    paintAimDiscs(ctx, wrapReticuleVec(pos, w, h), baseHitAlpha, overlaps, onFirstBeatDot, slot, beatStrike * cooldownDim);
   }
   if (ship.bombActive) {
     // Before the throw the mark rides the ship (where a throw from here settles);
@@ -737,7 +734,7 @@ export const renderShipReticules = (
       ? bullets.filter(isLiveBomb).map(liveBombRestPosition)
       : prongOffsets(ship.prongCount).map((off) => bombRestPosition(ship, off));
     for (const rest of rests) {
-      paintAimDiscs(ctx, wrapReticuleVec(rest, w, h), baseHitAlpha, reticuleOverlapsAnyTarget(rest, targets, w, h), false, tutorialHighlight, 1, beatStrike * cooldownDim);
+      paintAimDiscs(ctx, wrapReticuleVec(rest, w, h), baseHitAlpha, reticuleOverlapsAnyTarget(rest, targets, w, h), false, 1, beatStrike * cooldownDim);
     }
   }
   // each slot's ring uses the softer proximity halo (>0 anywhere in the dot glow ramp) so the
@@ -787,8 +784,6 @@ export const renderShipReticules = (
       maxLiveTier = Math.max(maxLiveTier, driftTierForRing(ringState, beatTime));
     }
   }
-  expireHoverZoneHintIfHoverEnded(state.hoverDotRings.map(r => r.zoneEnterBeatTime), beatTime);
-  paintHoverZoneHint(ctx, beatTime);
   paintDriftLockHint(ctx, beatTime);
   if (sound) {
     const beatPhase01 = ((audioBeatTime % beatGrid) + beatGrid) % beatGrid / beatGrid;
@@ -868,7 +863,7 @@ export const tickHoverLockState = (
   const trajectoryResult = paintTrajectoryPreviews({
     ctx: null, apex, beatGrid, beatTime, w, h, frame, reticulePos: primaryReticule,
     reticulesBySlot, aimCircleCenter, aimCircleRadius,
-    trajectoryTracks: new Map(), tutorialHighlight: false,
+    trajectoryTracks: new Map(),
     hoverZoneEnterBySlot: state.hoverDotRings.map(r => r.zoneEnterBeatTime),
     collisionRadiusOnBeat,
   }, targets);

@@ -80,8 +80,6 @@ export const registerFiredOnBeatMiss = (game: Game, hitPos: Vec) => {
   game.firedOnBeatMissCount += 1;
   const earned = game.firedOnBeatMissCount >= MISSES_BEFORE_HINT || game.beatCombo >= RHYTHM_FOR_EARLY_HINT;
   if (!earned) return;
-  // the wave-1 tutorial owns the screen while a stage is up; let a later miss carry it.
-  if (game.firstWaveHintStage !== 0) return;
   const target = pickHintTarget(game, hitPos);
   if (!target) return;
   startAimHint(game, target);
@@ -123,7 +121,7 @@ export const registerBeatCubeOffBeatHit = (game: Game, cube: Asteroid): boolean 
   if (!due) return false;
   const target = game.beatCubeAimTarget;
   if (target && game.asteroids.includes(target)) return false;
-  if (game.aimHint || game.firstWaveHintStage !== 0 || !isLockable(cube)) return false;
+  if (game.aimHint || !isLockable(cube)) return false;
   startAimHint(game, cube);
   game.beatCubeAimHintShown = true;
   game.beatCubeAimTarget = cube;

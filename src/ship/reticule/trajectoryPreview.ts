@@ -1,9 +1,7 @@
 import { Vec, TAU } from "../../vec";
 import { ConeFrame, clipRayToCone, targetIsInsideCone, toroidalDelta } from "./coneGeometry";
 import { RETICULE_DASH_HSL } from "./radarCone";
-import { TUTORIAL_CONTROL_ACTIONS, type TutorialControlsUsed } from "../../game/controlBindings";
 import { bulletCoreRadius } from "../../Bullet";
-import { isVeteranPilot } from "../../game/veteran";
 
 // The painted aim discs, for a STOCK bullet. Deliberately smaller than the shot's
 // true collision reach (bulletCollisionRadius): the outer on-beat ring is 42% of it
@@ -93,111 +91,12 @@ const HOVER_ZONE_PULSE_HEAD_RADIUS = 1.6;
 const HOVER_ZONE_PULSE_HEAD_HALO_RADIUS = 4;
 const HOVER_ZONE_PULSE_HEAD_HALO_ALPHA = 0.3;
 const HOVER_ZONE_FADE_IN_SEC = 0.05;
-// hint text that appears alongside the first crosshair shown per game session — only for
-// pre-veteran pilots (fewer than three streaks reaching 12x rhythm). Veterans skip the hint entirely;
-// non-veterans see it once per run, anchored to the spot of first appearance, and fade out
-// gently after the originating hover ends.
-const HOVER_ZONE_HINT_LINES = ["Aim at the target", "to hit on the beat"] as const;
-const HOVER_ZONE_HINT_LINE_HEIGHT = 22;
-// font size matches FirstWaveHint__line (~18px) so the in-canvas hint reads as part of the
-// same hint family rather than a smaller secondary annotation.
-const HOVER_ZONE_HINT_FONT = "400 18px 'Space Grotesk', system-ui, sans-serif";
-const HOVER_ZONE_HINT_FILL_HSL = "197, 100%, 86%"; // matches #c8efff used by .first-wave-hint__line
-const HOVER_ZONE_HINT_SHADOW = "rgba(0, 0, 0, 0.8)";
-const HOVER_ZONE_HINT_OFFSET_X = 18;
-const HOVER_ZONE_HINT_FADE_OUT_SEC = 3;
-const HOVER_ZONE_HINT_FADE_IN_SEC = 0.1;
-// hoverZoneHintZoneEnter pins the hint to the very first hover of this game session:
-//   null = no hover has shown the hint yet → next paint will claim the hint for itself
-//   number = the zoneEnter value of the in-progress hover currently displaying the hint
-//   -1 = the first hover has ended → hint is fading out or fully retired
-let hoverZoneHintZoneEnter: number | null = null;
-// anchor frozen at first paint so the text stays put even as the target dot drifts
-let hoverZoneHintAnchor: { x: number; y: number } | null = null;
-// beat-time the hint first appeared; null until claimed. Drives the fade-in ramp.
-let hoverZoneHintShownAt: number | null = null;
-// beat-time the originating hover ended; null while still active. Drives the fade-out window.
-let hoverZoneHintRetiredAt: number | null = null;
-// gate the hint behind the same "all controls used" milestone that retires the controls
-// hint panel — we don't want to stack a second instructional overlay on top of the first.
-// gameUpdate emits "tutorial:controls" every time a key transitions to used.
-let allCoreControlsUsed = false;
-// also gate behind FirstWaveHint stage 4 ("Fire (and hit) on the beat") — the drift cue only
-// makes sense once the player has been taught the rhythm-hit loop it's optimizing for.
-// lifecycle.ts broadcasts "first-wave-hint:stage" every transition; stages are monotonic, so
-// remembering the high-water mark is enough.
-const HOVER_ZONE_HINT_REQUIRED_FIRST_WAVE_STAGE = 4;
-let fireAndHitStageReached = false;
-if (typeof window !== "undefined") {
-  window.addEventListener("tutorial:controls", (e: Event) => {
-    const d = (e as CustomEvent<TutorialControlsUsed>).detail;
-    if (d && TUTORIAL_CONTROL_ACTIONS.every((a) => d[a])) allCoreControlsUsed = true;
-  });
-  window.addEventListener("first-wave-hint:stage", (e: Event) => {
-    const stage = (e as CustomEvent<{ stage: number }>).detail?.stage ?? 0;
-    if (stage >= HOVER_ZONE_HINT_REQUIRED_FIRST_WAVE_STAGE) fireAndHitStageReached = true;
-  });
-}
-// called once per frame by the renderer after slot zone-entry stamps have been updated; stamps
-// the retirement beat-time the moment the originating hover ends (kicking off fade-out).
-// Idempotent / safe to call every frame.
-export const expireHoverZoneHintIfHoverEnded = (
-  activeZoneEnters: ReadonlyArray<number | null>, beatTime: number,
-) => {
-  if (typeof hoverZoneHintZoneEnter !== "number" || hoverZoneHintZoneEnter < 0) return;
-  for (const z of activeZoneEnters) { if (z === hoverZoneHintZoneEnter) return; }
-  hoverZoneHintZoneEnter = -1;
-  hoverZoneHintRetiredAt = beatTime;
-};
-
-// called once per frame after the crosshair pass; renders the hint at its frozen anchor (if any)
-// with a long fade-out after retirement. Safe to call when no hint is active.
-export const paintHoverZoneHint = (ctx: CanvasRenderingContext2D, beatTime: number) => {
-  if (hoverZoneHintAnchor === null) return;
-  if (isVeteranPilot()) return;
-  let alpha = 1;
-  if (hoverZoneHintShownAt !== null) {
-    const sinceShown = Math.max(0, beatTime - hoverZoneHintShownAt);
-    alpha *= Math.min(1, sinceShown / HOVER_ZONE_HINT_FADE_IN_SEC);
-  }
-  if (hoverZoneHintRetiredAt !== null) {
-    const since = beatTime - hoverZoneHintRetiredAt;
-    if (since >= HOVER_ZONE_HINT_FADE_OUT_SEC) { hoverZoneHintAnchor = null; return; }
-    const t01 = Math.max(0, 1 - since / HOVER_ZONE_HINT_FADE_OUT_SEC);
-    alpha *= t01 * t01;
-  }
-  const prevFont = ctx.font;
-  const prevFill = ctx.fillStyle;
-  const prevAlign = ctx.textAlign;
-  const prevBaseline = ctx.textBaseline;
-  const prevShadowColor = ctx.shadowColor;
-  ctx.font = HOVER_ZONE_HINT_FONT;
-  ctx.fillStyle = `hsla(${HOVER_ZONE_HINT_FILL_HSL}, ${0.95 * alpha})`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.shadowColor = HOVER_ZONE_HINT_SHADOW;
-  // vertical-center the multi-line block on the anchor point so the crosshair sits next to the
-  // midline rather than the top of the first line.
-  const totalH = (HOVER_ZONE_HINT_LINES.length - 1) * HOVER_ZONE_HINT_LINE_HEIGHT;
-  const startY = hoverZoneHintAnchor.y - totalH / 2;
-  for (let i = 0; i < HOVER_ZONE_HINT_LINES.length; i++) {
-    ctx.fillText(HOVER_ZONE_HINT_LINES[i], hoverZoneHintAnchor.x, startY + i * HOVER_ZONE_HINT_LINE_HEIGHT);
-  }
-  ctx.font = prevFont;
-  ctx.fillStyle = prevFill;
-  ctx.textAlign = prevAlign;
-  ctx.textBaseline = prevBaseline;
-  ctx.shadowColor = prevShadowColor;
-};
 // faint dashed halo around the first-beat dot — subtle "this is the next-beat lock" cue.
 // Picks up the same beat-pulse boost as the dot itself so it brightens on the beat in sync.
 const TRAJECTORY_FIRST_BEAT_HALO_RADIUS = 6;
 const TRAJECTORY_FIRST_BEAT_HALO_ALPHA = 0.18;
 const TRAJECTORY_FIRST_BEAT_HALO_LINE_WIDTH = 0.75;
 const TRAJECTORY_FIRST_BEAT_HALO_DASH: number[] = [2, 2];
-// tutorial highlight repaints the first-beat dot in solid white so it reads as the focal
-// point of the wave-1 "use your targeting tools" cue.
-const TUTORIAL_FIRST_DOT_HSL = "0, 0%, 100%";
 const TRAJECTORY_DIRECT_FLASH_GLOW_ALPHA = 0.85;
 const TRAJECTORY_AIM_INTERSECTION_X_RADIUS = 5;
 const TRAJECTORY_AIM_INTERSECTION_X_ALPHA = 0.55;
@@ -327,7 +226,6 @@ export type TrajectoryContext = {
   aimCircleCenter: Vec;
   aimCircleRadius: number;
   trajectoryTracks: TrajectoryTrackMap;
-  tutorialHighlight: boolean;
   // The live weapon's true collision reach for an on-beat shot. Each on-beat aim dot
   // is pulled this far toward the ship so the shell's leading edge — not its center —
   // meets the target surface ON the beat; aim the center at the surface and contact
@@ -480,7 +378,7 @@ const paintOnRhythmReticule = (
 const paintFirstBeatDot = (
   ctx: CanvasRenderingContext2D, px: number, py: number,
   proximity01: number, entryFlashBoost: number, beatPulseBoost: number, focusBoost: number,
-  dimFactor: number = 1, tutorialHighlight: boolean = false, focused: boolean = false,
+  dimFactor: number = 1, focused: boolean = false,
   tickLength: number = SLOT_CROSSHAIR_LENGTHS_TRAJECTORY[0],
 ) => {
   const proximityAlpha = TRAJECTORY_FIRST_BEAT_DOT_ALPHA
@@ -496,14 +394,13 @@ const paintFirstBeatDot = (
     + (1 - TRAJECTORY_FIRST_BEAT_DOT_LIT_MIN_ALPHA) * beatPulse01)
     * entryFlashBoost * focusBoost * dimFactor;
   const rawAlpha = multiplicativeAlpha * (1 - lit01) + litAlpha * lit01;
-  const alpha = Math.min(1, tutorialHighlight ? Math.max(rawAlpha, 0.95) : rawAlpha);
+  const alpha = Math.min(1, rawAlpha);
   const glow01 = Math.max(0, Math.min(1, (entryFlashBoost - 1) / (TRAJECTORY_ENTRY_FLASH_PEAK_BOOST - 1)));
   const prevShadowColor = ctx.shadowColor;
-  const dotHsl = tutorialHighlight ? TUTORIAL_FIRST_DOT_HSL : RETICULE_DASH_HSL;
   if (glow01 > 0) {
     ctx.shadowColor = `hsla(${RETICULE_DASH_HSL}, ${TRAJECTORY_DIRECT_FLASH_GLOW_ALPHA * glow01})`;
   }
-  ctx.fillStyle = `hsla(${dotHsl}, ${alpha})`;
+  ctx.fillStyle = `hsla(${RETICULE_DASH_HSL}, ${alpha})`;
   ctx.beginPath();
   ctx.arc(px, py, TRAJECTORY_FIRST_BEAT_DOT_RADIUS, 0, TAU);
   ctx.fill();
@@ -534,8 +431,8 @@ const paintFirstBeatDot = (
   }
   const rawHaloAlpha = TRAJECTORY_FIRST_BEAT_HALO_ALPHA
     * entryFlashBoost * beatPulseBoost * focusBoost * dimFactor;
-  const haloAlpha = Math.min(1, tutorialHighlight ? Math.max(rawHaloAlpha, 0.6) : rawHaloAlpha);
-  ctx.strokeStyle = `hsla(${dotHsl}, ${haloAlpha})`;
+  const haloAlpha = Math.min(1, rawHaloAlpha);
+  ctx.strokeStyle = `hsla(${RETICULE_DASH_HSL}, ${haloAlpha})`;
   ctx.lineWidth = TRAJECTORY_FIRST_BEAT_HALO_LINE_WIDTH;
   ctx.setLineDash(TRAJECTORY_FIRST_BEAT_HALO_DASH);
   ctx.beginPath();
@@ -674,16 +571,6 @@ const paintApproachCrosshair = (
     }
     ctx.lineCap = "butt";
   }
-  // hint: only claim the anchor for the very first hover of this session, and freeze it on the
-  // first paint of that hover. Veterans skip the hint pipeline; pre-veterans only see it once
-  // they've cleared the controls hint (rotate + thrust + reverse + fire each used at least once)
-  // AND reached the FirstWaveHint "Fire (and hit) on the beat" stage so the cues don't stack.
-  if (zoneEnter !== null && !isVeteranPilot() && allCoreControlsUsed && fireAndHitStageReached && hoverZoneHintZoneEnter === null) {
-    hoverZoneHintZoneEnter = zoneEnter;
-    hoverZoneHintAnchor = { x: px + outer + HOVER_ZONE_HINT_OFFSET_X, y: py };
-    hoverZoneHintShownAt = beatTime;
-    hoverZoneHintRetiredAt = null;
-  }
   ctx.globalAlpha = prevAlpha;
 };
 
@@ -743,7 +630,7 @@ const drawBeatDotsAlongRay = (
   reticulesBySlot: Array<Array<[number, number]>>,
   sMin: number, sMax: number, dotStep: number, dotOffset: number,
   entryFlashBoost: number, beatPulseBoost: number, focusBoost: number,
-  w: number, h: number, tutorialHighlight: boolean, focused: boolean,
+  w: number, h: number, focused: boolean,
   beatTime: number, beatGrid: number, hoverZoneEnterBySlot: Array<number | null>,
   onBeatDotOverrides: Array<[number, number] | null>,
   firstDotSecondary: [number, number] | null,
@@ -796,10 +683,10 @@ const drawBeatDotsAlongRay = (
       }
       const tickLength = slotCrosshairLengthTrajectory(slotIdx + 1);
       if (ctx && SHOW_FIRST_BEAT_DOT) {
-        // tutorial highlight + the 1st-dot strict-overlap signal only apply to the 1-beat slot.
+        // the focused-target cue only applies to the 1-beat slot.
         paintFirstBeatDot(
           ctx, drawX, drawY, bestProximity, entryFlashBoost, beatPulseBoost, focusBoost,
-          1, slotIdx === 0 ? tutorialHighlight : false, slotIdx === 0 ? focused : false,
+          1, slotIdx === 0 ? focused : false,
           tickLength,
         );
       }
@@ -819,7 +706,7 @@ const drawBeatDotsAlongRay = (
     const [sx, sy] = wrapToCanvas(firstDotSecondary[0], firstDotSecondary[1], w, h);
     paintFirstBeatDot(
       ctx, sx, sy, 0, entryFlashBoost, beatPulseBoost, focusBoost,
-      TRAJECTORY_SECONDARY_FIRST_DOT_ALPHA_FACTOR, false, false,
+      TRAJECTORY_SECONDARY_FIRST_DOT_ALPHA_FACTOR, false,
     );
   }
   return { overlapsReticule, slotProximities, slotWinnerReticuleIdx, slotWithin75 };
@@ -1092,7 +979,7 @@ const paintTrajectoryFromSnapshot = (
   const result = drawBeatDotsAlongRay(
     c, rawStartX, rawStartY, ux, uy, reticulesBySlot,
     sMin, sMax, dotStep, dotOffset, entryFlashBoost, beatPulseBoost, focusBoost,
-    ctx.w, ctx.h, ctx.tutorialHighlight, showOnRhythmSpot,
+    ctx.w, ctx.h, showOnRhythmSpot,
     ctx.beatTime, ctx.beatGrid, ctx.hoverZoneEnterBySlot, onBeatDotOverrides, firstDotSecondary,
   );
   if (c && SHOW_ON_RHYTHM_RETICULE && showOnRhythmSpot) {

@@ -200,14 +200,11 @@ export class Ship {
   // per-target trajectory state — drives entry-flash phase, fade-out lingering, and pulse phase.
   private trajectoryTracks: TrajectoryTrackMap = new Map();
   // persists across frames so the 8th-note hover ring can fill in over a continuous hover.
-  //   Public so the tutorial can read hover duration for its "hold the reticule" gate.
   //   completionBeatTime stamps when the ring first reaches the lock threshold so the
   //   completion flare (visual) and the octave-up companion hum (audio) fire once on the
   //   rising edge and persist for as long as the hover lasts.
   // One ring state per reachable on-beat slot (index 0 = 1-beat, index 1 = 2-beat, ...).
   //   Grown lazily by the renderer as longshot/superBoosted/etc. extend bullet range.
-  //   hoverDotRingState aliases slot-1 so the tutorial's drift/hold gate keeps reading the
-  //   same field it always has.
   //   zoneEnterBeatTime stamps when the reticule first entered the wider 75px "approach"
   //   zone for this slot (cleared on leaving), driving the soft outer hum + the contracting
   //   approach ring; distinct from hoverStartBeatTime, which only arms on the tight target area.
@@ -218,8 +215,6 @@ export class Ship {
     fadeOutStartTime: number | null;
     lastRingCenter: { x: number; y: number } | null;
   }> = [{ hoverStartBeatTime: null, completionBeatTime: null, zoneEnterBeatTime: null, fadeOutStartTime: null, lastRingCenter: null }];
-  get hoverDotRingState() { return this.hoverDotRingStates[0]; }
-
   constructor(pos: Vec) { this.pos = pos; }
 
   // silhouette polygon used by both rendering and collision so the visible outline == the hitbox.
@@ -249,13 +244,13 @@ export class Ship {
   renderReticules(
     ctx: CanvasRenderingContext2D, beatGrid: number, w: number, h: number,
     targets: ReadonlyArray<ReticuleTarget> = [], beatTime: number = 0,
-    tutorialHighlight: boolean = false, sound: Sound | null = null, audioBeatTime: number = beatTime,
+    sound: Sound | null = null, audioBeatTime: number = beatTime,
     superBoosted: boolean = false,
     hoverProbes: ReadonlyArray<ReticuleHoverProbe> = [],
     aimHint: AimHintRender | null = null,
     bullets: ReadonlyArray<Bullet> = [],
   ) {
-    renderShipReticules(this, { trajectoryTracks: this.trajectoryTracks, hoverDotRings: this.hoverDotRingStates }, ctx, beatGrid, w, h, targets, beatTime, tutorialHighlight, sound, audioBeatTime, superBoosted, hoverProbes, aimHint, bullets);
+    renderShipReticules(this, { trajectoryTracks: this.trajectoryTracks, hoverDotRings: this.hoverDotRingStates }, ctx, beatGrid, w, h, targets, beatTime, sound, audioBeatTime, superBoosted, hoverProbes, aimHint, bullets);
   }
 
   // How long ago the radar last had this target in its cone, in beat-time seconds; null if it

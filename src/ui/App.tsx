@@ -1,7 +1,6 @@
 import { Hud } from "./Hud";
 import { Overlay } from "./Overlay";
-import { FirstWaveHint } from "./FirstWaveHint";
-import { TutorialControlsHint } from "./TutorialControlsHint";
+import { ControlsHint } from "./ControlsHint";
 import { BeatCalibrator } from "./BeatCalibrator";
 import { IntroSequence } from "./IntroSequence";
 import { SettingsDialog } from "./SettingsDialog";
@@ -16,8 +15,7 @@ export const App = () => (
     <TitleReel />
     <Overlay />
     <ReplayScrubber />
-    <FirstWaveHint />
-    <TutorialControlsHint />
+    <ControlsHint />
     <BeatCalibrator />
     <IntroSequence />
     <SettingsDialog />

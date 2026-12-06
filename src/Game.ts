@@ -40,12 +40,12 @@ import type { AimHint } from "./game/aimHint";
 import type { ControlAction } from "./game/controlBindings";
 import { WaveEventSchedule, newWaveEventSchedule } from "./game/waveEvents";
 import { HudElements, bindHudElements } from "./game/hud";
-import { showTitle, toggleMute, applyVolume, abortMission, setFirstWaveHintStage, triggerOverlayStart, openBeatCalibrator, finishCalibrationIntro, advanceIntroOverlay, unfreezeIntroWorld, togglePause, exitReplay } from "./game/lifecycle";
+import { showTitle, toggleMute, applyVolume, abortMission, triggerOverlayStart, openBeatCalibrator, finishCalibrationIntro, advanceIntroOverlay, unfreezeIntroWorld, togglePause, exitReplay } from "./game/lifecycle";
 import { updateGame } from "./game/gameUpdate";
 import { renderGame } from "./game/gameRender";
 import { toggleReplayExport, cancelReplayExport } from "./game/videoExport";
 import { loadBeatOffset, applyBeatOffset } from "./game/beatCalibration";
-import { TutorialControlsUsed, emptyTutorialControlsUsed } from "./game/controlBindings";
+import { CoreControlsUsed, emptyCoreControlsUsed } from "./game/controlBindings";
 
 // re-export so existing external imports (Ship.ts) keep working without touching their imports.
 export { BEAT_GRID } from "./game/rhythmConstants";
@@ -236,22 +236,11 @@ export class Game implements HudElements {
   // one-shot lerp of bgBeatIntensity (calibration loudness → wave level) so the
   //   beat eases in volume across the calibration→play hand-off instead of jumping.
   beatIntensityRamp: { from: number; to: number; t: number; dur: number } | null = null;
-  // first-run guided tutorial (rookies only). Starts with a single small
-  //   practice rock (respawning when killed); two milestones gate progress:
-  //   hover a first-beat dot for 1s, then land one on-beat hit. After that the
-  //   field holds one big rock at a time (respawning on clear) until the hint
-  //   progression finishes — then tutorialActive clears and waves advance.
-  tutorialActive = false;
-  tutorialFireHitDone = false;
   // Non-veteran runs play the scripted intro (waveDirector's ROOKIE_INTRO_LEVELS)
   //   on display waves 1–6 instead of the normal ramp. Fixed at run start from
   //   the veteran flag the replay header records, so a pilot who turns veteran
   //   mid-run keeps the intro and a replay re-sims the same waves.
   rookieIntro = false;
-  // chosen at the title screen: Start button → false, Tutorial button → true.
-  //   beginFirstWaveByTutorialFlag reads this to decide whether to spawn the
-  //   guided practice rock or the regular wave 1.
-  tutorialRequested = false;
   lastBgBeatIndex = -1;
   nextBeatToEvaluate = 0;
   beatCombo = 0;
@@ -320,30 +309,11 @@ export class Game implements HudElements {
   // Beat-grid audio cues awaiting their lookahead window (game/beatCues.ts).
   //   Audio-only — never checkpointed, never read by the sim.
   beatCues: BeatCue[] = [];
-  // wave-1 instructional overlay. stage 1 holds until 3 on-beat fires land,
-  //   stage 2 holds until 4x rhythm, stage 3 (the score-payoff line) auto-dismisses
-  //   after a brief hold. once the player reaches 6x rhythm the tutorial is marked
-  //   complete in localStorage and won't show again. React-side <FirstWaveHint>
-  //   listens for the "first-wave-hint:stage" CustomEvent and handles the CSS
-  //   transition + auto-dismiss, so the game loop only owns the stage number.
-  // Guided-tutorial stage: 1 controls · 2 fire-on-beat · 3 drift/hover · 4 fire-and-hit
-  //   · 5 build-to-4x · 6 "become one with the Pulsar" · 0 hidden. Stage 1 is rendered
-  //   by <TutorialControlsHint>; 2–6 by <FirstWaveHint>.
-  firstWaveHintStage: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 0;
-  firstWaveOnBeatFireCount = 0;
-  // controls-phase (stage 1, and the normal-mode start-of-run controls hint) usage
-  //   tracker. In tutorial mode all used → advance to stage 2; in normal mode all
-  //   used → dismiss the hint. Rows come from TUTORIAL_CONTROLS.
-  tutorialControlsUsed: TutorialControlsUsed = emptyTutorialControlsUsed();
-  // True while the normal-mode start-of-run controls hint is visible. Tutorial mode
-  //   uses firstWaveHintStage === 1 instead, since the stage already gates that hint.
+  // Which CORE_CONTROLS actions the player has pressed since the start-of-run
+  //   controls hint opened; once all are used the hint dismisses.
+  coreControlsUsed: CoreControlsUsed = emptyCoreControlsUsed();
+  // True while the start-of-run controls hint is visible.
   controlsHintActive = false;
-  // stage-2 sub-line ("Use your targeting tools to help") is gated on the
-  //   player landing three on-beat hits after stage 2 opens. The diamond
-  //   row under stage 2's main line fills one pip per hit, and the sub-line
-  //   reveals once all three are lit.
-  firstWaveHintSubVisible = false;
-  firstWaveOnBeatHitCount = 0;
 
   canisters: Canister[] = [];
   gems: Gem[] = [];
@@ -354,8 +324,8 @@ export class Game implements HudElements {
   aliens: Alien[] = [];
   alienBullets: AlienBullet[] = [];
   waveElapsed = 0;
-  // false until the run's opening wave spawns; the first spawnWave (or the
-  //   tutorial's first practice rock) consumes it. Gates the centre-out
+  // false until the run's opening wave spawns; the first spawnWave consumes
+  //   it. Gates the centre-out
   //   "drift away from the player" spawn that only the first level uses.
   hasSpawnedFirstLevel = false;
   slowMoTimer = 0;
@@ -572,14 +542,6 @@ export class Game implements HudElements {
     this.beatOffset = loadBeatOffset() ?? 0;
     this.abortEl.addEventListener("click", () => abortMission(this));
     this.overlayStartEl.addEventListener("click", () => {
-      // Start button on the title screen launches Wave 1 directly, no tutorial.
-      //   In other states (paused/gameover) triggerOverlayStart routes correctly.
-      if (isTitleScreen(this)) this.tutorialRequested = false;
-      triggerOverlayStart(this);
-    });
-    window.addEventListener("tutorial:request", () => {
-      if (!isTitleScreen(this)) return;
-      this.tutorialRequested = true;
       triggerOverlayStart(this);
     });
     // <BeatCalibrator> (React) owns the tap-to-beat UI; the game owns the audio
@@ -671,15 +633,6 @@ export class Game implements HudElements {
     // Scrubber download button → offline MP4 export (or cancel if in flight).
     window.addEventListener("replay:download", () => {
       if (isScrubbableReplay(this)) toggleReplayExport(this);
-    });
-    // <FirstWaveHint> owns its own stage-3 auto-dismiss timer; when it fades
-    //   out it asks the game to clear the stage.
-    window.addEventListener("first-wave-hint:dismiss", () => {
-      setFirstWaveHintStage(this, 0);
-    });
-    // stage 5 (build-to-4x) → stage 6 ("Become one with the Pulsar") closing flourish.
-    window.addEventListener("first-wave-hint:advance", () => {
-      if (this.firstWaveHintStage === 5) setFirstWaveHintStage(this, 6);
     });
     window.addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();

@@ -8,7 +8,7 @@ import { ParticleSystem } from "../Particle";
 import { v } from "../vec";
 import { syncHud, syncComboHud, syncPowerupHud } from "./hud";
 import { rebaseBeatEval } from "./rhythmGate";
-import { spawnWave, updateBgBeatIntensity, spawnTutorialSmall, OPENING_WAVE } from "./waveDirector";
+import { spawnWave, updateBgBeatIntensity, OPENING_WAVE } from "./waveDirector";
 import { isVeteranPilot } from "./veteran";
 import { newWaveEventSchedule } from "./waveEvents";
 import { stopParade } from "./killedParade";
@@ -31,81 +31,17 @@ import { decodeReplay } from "./replayFormat";
 import { HighlightTimeline } from "./highlightTimeline";
 import { isTitleScreen, startTitleReel, stopTitleReel } from "./titleReel";
 import { resetHuePaletteCursor } from "../Asteroid";
-import { getBindings, normalizeBindings, setReplayBindings, emptyTutorialControlsUsed, type TutorialControlsUsed } from "./controlBindings";
+import { getBindings, normalizeBindings, setReplayBindings, emptyCoreControlsUsed, type CoreControlsUsed } from "./controlBindings";
 import { precomputeRhythmHistogram } from "./gameUpdate";
 import { resetWaveSkip } from "./waveSkip";
 import { FIRST_BONUS_LIFE_SCORE } from "./bonusLife";
 import { shiftEntranceFrames } from "./entrance";
 
-// React-side <FirstWaveHint> subscribes to this so the canvas/game loop stays
-//   out of layout + transitions — CSS + a single setTimeout do the dismiss work.
-export const setFirstWaveHintStage = (game: Game, stage: 0 | 1 | 2 | 3 | 4 | 5 | 6) => {
-  if (game.firstWaveHintStage === stage) return;
-  game.firstWaveHintStage = stage;
-  // stage transitions always reset the sub-line + the stage-2 hit pips; both
-  //   re-open only when the player's on-beat hits during stage 2 fill them.
-  if (game.firstWaveHintSubVisible) setFirstWaveHintSubVisible(game, false);
-  if (game.firstWaveOnBeatHitCount !== 0) {
-    game.firstWaveOnBeatHitCount = 0;
-    emitFirstWaveHintHitProgress(0);
-  }
-  window.dispatchEvent(new CustomEvent("first-wave-hint:stage", { detail: { stage } }));
-  if (stage === 5) {
-    // build-to-4x stage. Wipe rhythm so the player has to rebuild from scratch
-    //   — clearComboSilently also emits rhythmProgress(0) for the diamond row.
-    clearComboSilently(game);
-  } else {
-    // leaving the build-to-4x stage (or never entering it) clears the diamond row.
-    emitFirstWaveHintRhythmProgress(0);
-  }
-};
-
-export const setFirstWaveHintSubVisible = (game: Game, visible: boolean) => {
-  if (game.firstWaveHintSubVisible === visible) return;
-  game.firstWaveHintSubVisible = visible;
-  window.dispatchEvent(new CustomEvent("first-wave-hint:sub", { detail: { visible } }));
-};
-
-// stage-1 progress diamonds (3 of them) light up as the player banks on-beat
-//   fires; React redraws when this fires.
-export const emitFirstWaveHintProgress = (count: number) => {
-  window.dispatchEvent(new CustomEvent("first-wave-hint:progress", { detail: { count } }));
-};
-
-// stage-2 progress diamonds (3 of them) light up as the player banks on-beat
-//   hits; on the third one, the sub-line ("Use your targeting tools to help")
-//   reveals via setFirstWaveHintSubVisible.
-export const emitFirstWaveHintHitProgress = (count: number) => {
-  window.dispatchEvent(new CustomEvent("first-wave-hint:hitProgress", { detail: { count } }));
-};
-
-// stage-3 ready: fires once `beatCombo` reaches 3 while stage 3 is showing.
-//   Until then, the React component holds stage 3 at full opacity instead of
-//   starting its 3s dismissal timer. If the player is already past 3x rhythm
-//   at stage-3 entry (the usual case), this fires immediately.
-export const emitFirstWaveHintStage3Ready = () => {
-  window.dispatchEvent(new CustomEvent("first-wave-hint:stage3Ready"));
-};
-
-// stage-3 diamonds (3 of them) mirror the player's current rhythm count
-//   (capped at 3). When the player enters stage 3 below 3x, the row fills
-//   as on-beat hits land; when they enter at 3x or higher, all three are
-//   already filled.
-export const emitFirstWaveHintRhythmProgress = (count: number) => {
-  window.dispatchEvent(new CustomEvent("first-wave-hint:rhythmProgress", { detail: { count } }));
-};
-
-// Guided-tutorial signal (consumed by the tutorial UI): hoverProgress drives the
-//   "hold your reticule" circle (0→1 over one second).
-export const emitTutorialHoverProgress = (value: number) => {
-  window.dispatchEvent(new CustomEvent("tutorial:hoverProgress", { detail: { value } }));
-};
-// controls-phase usage (stage 1 + normal-mode start-of-run hint) — drives the
-//   fade-as-used keys in <TutorialControlsHint>.
-export const emitTutorialControls = (used: TutorialControlsUsed) => {
+// Start-of-run controls usage — drives the fade-as-used keys in <ControlsHint>.
+export const emitCoreControlsUsed = (used: CoreControlsUsed) => {
   // copy: `used` is the live, mutated game object — React's setUsed would bail on an
   //   unchanged reference, so each emit must carry a fresh object.
-  window.dispatchEvent(new CustomEvent("tutorial:controls", { detail: { ...used } }));
+  window.dispatchEvent(new CustomEvent("controls-hint:used", { detail: { ...used } }));
 };
 
 // title screen needs visible motion; decorative rocks don't carry HP or split logic.
@@ -136,7 +72,6 @@ const clearComboSilently = (game: Game) => {
   game.beatCombo = 0;
   game.firedOffBeatSinceLastBeat = false;
   syncComboHud(game);
-  if (game.firstWaveHintStage === 5) emitFirstWaveHintRhythmProgress(0);
 };
 
 // The title screen's *world*: the decorative drift behind the overlay, with
@@ -197,7 +132,6 @@ export const showTitle = (game: Game) => {
   resetTitleWorld(game);
   hideScoreEntry(game);
   showLeaderboard(game);
-  setFirstWaveHintStage(game, 0);
   emitGameState(game);
   // Behind the overlay, the home screen plays other pilots' best rhythm chains.
   //   A reel already running owns the world (it calls showTitle itself between
@@ -383,19 +317,10 @@ export const unfreezeIntroWorld = (game: Game) => {
   // until wave 11, so we have minutes of slack to warm them one stem at
   // a time without contending with active beat scheduling.
   game.sound.preloadHaloMusicSequential([...HAUNTING_MUSIC_POOL, ...BOSS_MUSIC_VARIATIONS]);
-  // Post-calibration chain only: spawn wave 1 + tutorial if we haven't yet.
+  // Post-calibration chain only: spawn wave 1 if we haven't yet.
   //   startGameWithIntro already spawned the wave; in that case `hasSpawnedFirstLevel`
-  //   is true and beginFirstWaveByTutorialFlag is skipped.
-  if (!game.hasSpawnedFirstLevel) {
-    game.firstWaveOnBeatFireCount = 0;
-    game.firstWaveOnBeatHitCount = 0;
-    game.tutorialActive = false;
-    game.tutorialFireHitDone = false;
-    emitFirstWaveHintProgress(0);
-    emitFirstWaveHintHitProgress(0);
-    emitFirstWaveHintRhythmProgress(0);
-    beginFirstWaveByTutorialFlag(game, game.tutorialRequested, isVeteranPilot());
-  }
+  //   is true and beginFirstWave is skipped.
+  if (!game.hasSpawnedFirstLevel) beginFirstWave(game, isVeteranPilot());
   syncHud(game);
 };
 
@@ -408,42 +333,28 @@ export const finalizeIntroToPlay = (game: Game) => {
   game.introOverlayHints = [];
 };
 
-// Tutorial button → guided tutorial (single practice rock + stage 1 controls hint);
-//   Start button → straight into the opening wave. Non-veterans play display
-//   waves 1–6 as the scripted rookie intro (see ROOKIE_INTRO_LEVELS); veterans
-//   (12x rhythm reached on three streaks) get the normal ramp. Used at both
-//   calibration hand-off and the direct startGame path so the two stay in sync.
-const beginFirstWaveByTutorialFlag = (game: Game, tutorial: boolean, veteran: boolean) => {
-  game.tutorialControlsUsed = emptyTutorialControlsUsed();
+// Every run opens on display Wave 1 with the start-of-run controls hint up.
+//   Non-veterans play display waves 1–6 as the scripted rookie intro (see
+//   ROOKIE_INTRO_LEVELS); veterans (12x rhythm reached on three streaks) get the
+//   normal ramp. Used at both calibration hand-off and the direct startGame path
+//   so the two stay in sync.
+const beginFirstWave = (game: Game, veteran: boolean) => {
+  game.coreControlsUsed = emptyCoreControlsUsed();
   game.rookieIntro = !veteran;
-  if (tutorial) {
-    game.tutorialActive = true;
-    spawnTutorialSmall(game);
-    setFirstWaveHintStage(game, 1);
-  } else {
-    setFirstWaveHintStage(game, 0);
-    beginOpeningWave(game);
-    game.controlsHintActive = true;
-    window.dispatchEvent(new CustomEvent("controls-hint:show"));
-  }
-};
-
-// Display Wave 1 opens every run's real play: right off the Start button, or
-//   once the guided tutorial (which flies internal wave 1) graduates.
-export const beginOpeningWave = (game: Game) => {
   game.wave = OPENING_WAVE;
   game.pulsar.setWaveLevel(game.wave);
   updateBgBeatIntensity(game);
   syncHud(game);
   spawnWave(game);
+  game.controlsHintActive = true;
+  window.dispatchEvent(new CustomEvent("controls-hint:show"));
 };
 
 // per-run randomised bass intro order means the wave-2/3 picks vary between runs.
-// Overrides (set by startReplay) freeze the seed + tutorial/veteran flags so
-//   wave-1 spawn reproduces deterministically from the recording.
+// Overrides (set by startReplay) freeze the seed + veteran flag so wave-1 spawn
+//   reproduces deterministically from the recording.
 export const startGame = (game: Game, overrides?: {
   seed: number;
-  tutorial: boolean;
   veteran: boolean;
   recorder: false;
   // Replay path only: the recording's calibrated latency. perceivedBeatTime =
@@ -477,7 +388,6 @@ export const startGame = (game: Game, overrides?: {
     : (crypto.getRandomValues(new Uint32Array(1))[0]) >>> 0;
   seedRng(game.runSeed);
   resetHuePaletteCursor();
-  const tutorial = overrides ? overrides.tutorial : game.tutorialRequested;
   const veteran = overrides ? overrides.veteran : isVeteranPilot();
   // Replay re-sim runs on the recording's latency offset; a live run keeps the
   //   viewer's already-loaded game.beatOffset untouched.
@@ -489,7 +399,6 @@ export const startGame = (game: Game, overrides?: {
     w: game.w,
     h: game.h,
     dpr: game.dpr,
-    tutorial,
     veteran,
     bindings: getBindings(),
   });
@@ -525,17 +434,12 @@ export const startGame = (game: Game, overrides?: {
   game.pulsar.setBossPlanetState("idle");
   game.pulsar.setWaveLevel(game.wave);
   updateBgBeatIntensity(game);
-  game.firstWaveOnBeatFireCount = 0;
-  game.firstWaveOnBeatHitCount = 0;
-  emitFirstWaveHintProgress(0);
-  emitFirstWaveHintHitProgress(0);
-  emitFirstWaveHintRhythmProgress(0);
-  beginFirstWaveByTutorialFlag(game, tutorial, veteran);
+  beginFirstWave(game, veteran);
   // A title-reel clip rebuilds the world *behind* the home screen, so the title
   //   chrome below isn't being replaced by a run — it's what the viewer is
   //   looking at. Leave it (and the post-run leaderboard view it may be showing)
   //   exactly as it is; re-running showLeaderboard per clip would also re-fetch
-  //   the board every few seconds. The hints beginFirstWaveByTutorialFlag just
+  //   the board every few seconds. The hints beginFirstWave just
   //   armed are sim state the re-sim needs, so they stay armed and are hidden in
   //   CSS instead (body.reel-active).
   if (game.titleReel === null) {
@@ -588,8 +492,6 @@ const resetRunTimers = (game: Game) => {
   game.hasLostComboEver = false;
   game.pilotLog1Unlocked = false;
   game.pilotLog3Unlocked = false;
-  game.tutorialActive = false;
-  game.tutorialFireHitDone = false;
   game.controlsHintActive = false;
   game.beatIntensityRamp = null;
   resetAimHint(game);
@@ -821,7 +723,7 @@ const emitReplayRhythm = (game: Game) => {
 };
 
 // Start playing a recorded replay. startGame runs with the recorded seed +
-//   tutorial/veteran flags supplied up front, so wave-1 spawn and every
+//   veteran flag supplied up front, so wave-1 spawn and every
 //   downstream RNG draw match the original run. The ReplayPlayer's
 //   ReplayInput then drives dt + key state from the recorded frames.
 export const startReplay = async (game: Game, bytes: Uint8Array): Promise<void> => {
@@ -985,7 +887,6 @@ const seedReplayWorld = (game: Game, player: ReplayPlayer, dprOverride?: number)
   game.resize();
   startGame(game, {
     seed: payload.header.seed,
-    tutorial: payload.header.tutorial,
     veteran: payload.header.veteran,
     recorder: false,
     beatOffset: payload.header.beatOffset,

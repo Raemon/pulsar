@@ -10,7 +10,6 @@ import { ENTITY_CONFIG } from "./entityConfig";
 import { spawnGemFan, spawnBurstGemFan } from "../Gem";
 import { loseCombo, rebaseBeatEval } from "./rhythmGate";
 import { syncComboHud, syncHud, flashScoreGain } from "./hud";
-import { setFirstWaveHintStage, emitFirstWaveHintHitProgress, emitFirstWaveHintStage3Ready, emitFirstWaveHintRhythmProgress } from "./lifecycle";
 import { tryUnlockPilotLog1, tryUnlockPilotLog3 } from "./pilotLog";
 import { popupCombo, popupScore, popupDriftCombo } from "./popups";
 import { resonanceBonus } from "./resonanceBonus";
@@ -127,35 +126,8 @@ export const applyHitToCombo = (game: Game, isOnBeatHit: boolean, hitPos: Vec, b
     syncComboHud(game);
     tryUnlockPilotLog1(game);
     tryUnlockPilotLog3(game);
-    advanceFirstWaveHintOnCombo(game);
-    if (game.firstWaveHintStage === 4 && game.firstWaveOnBeatHitCount < 3) {
-      // fire-and-hit stage. The first on-beat hit graduates the field to the
-      //   big-asteroid tutorial phase (tickTutorialSpawn swaps the single small
-      //   for one big, respawning on clear) and counts as hit 1 of 3; the
-      //   remaining two land on subsequent bigs/children.
-      if (game.firstWaveOnBeatHitCount === 0 && game.tutorialActive) game.tutorialFireHitDone = true;
-      game.firstWaveOnBeatHitCount += 1;
-      emitFirstWaveHintHitProgress(game.firstWaveOnBeatHitCount);
-      if (game.firstWaveOnBeatHitCount >= 3) setFirstWaveHintStage(game, 5);
-    } else if (game.firstWaveHintStage === 5) {
-      // diamond N corresponds to rhythm N+1: 2x lights the first, 3x the
-      //   second, 4x+ the third. A loss zeroes the row via loseCombo; this
-      //   rebuilds it as on-beat hits restore the streak.
-      emitFirstWaveHintRhythmProgress(Math.max(0, Math.min(game.beatCombo - 1, 3)));
-      // crossed to 4x rhythm — kick off the React-side 3s hold + fade.
-      if (game.beatCombo === 4) emitFirstWaveHintStage3Ready();
-    }
   } else if (!isOnBeatHit && game.beatCombo !== 0) {
     loseCombo(game, hitPos, "hit");
-  }
-};
-
-// 6x is the backstop for the case where the player blasts past the stage
-//   progression while a hint is still up. Stage 6 is the closing flourish
-//   that auto-dismisses on its own timer; don't cut it short.
-const advanceFirstWaveHintOnCombo = (game: Game) => {
-  if (game.beatCombo >= 6 && game.firstWaveHintStage !== 0 && game.firstWaveHintStage !== 6) {
-    setFirstWaveHintStage(game, 0);
   }
 };
 

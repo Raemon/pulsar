@@ -258,12 +258,6 @@ const paintForeground = (game: Game, targets: ReadonlyArray<ReticuleTarget>) => 
   // orbs, trajectory preview, and laser chrome hide for the whole sequence
   // (the alive gates cover most of it — this also spans the emerge scale-in).
   const warping = game.waveSkip !== null;
-  // highlight the reticule + first-beat dot while the tutorial wants the player on a
-  //   target: the drift/hover gate (3), the fire-and-hit sub-line (4), and build-to-4x (5).
-  const tutorialHighlight =
-    game.firstWaveHintStage === 3 ||
-    (game.firstWaveHintStage === 4 && game.firstWaveHintSubVisible) ||
-    game.firstWaveHintStage === 5;
   // perceivedBeatTime: the reticule pulse + first-beat dots cue when to fire, so they
   //   ride the latency-shifted clock and peak on the beat the player hears.
   // superBoosted (combo ≥ 12) doubles bullet range the same way longshot does — pass it
@@ -272,7 +266,7 @@ const paintForeground = (game: Game, targets: ReadonlyArray<ReticuleTarget>) => 
   // gold crystals are stationary (or near-stationary) "First Dot" probes — they need a direct
   // proximity pass since the trajectory walk skips speed<1 targets.
   if (!warping) {
-    game.ship.renderReticules(ctx, BEAT_GRID, game.w, game.h, targets, game.perceivedBeatTime, tutorialHighlight, game.sound, game.beatTime, superBoosted, game.gems, aimHintRender(game), game.bullets);
+    game.ship.renderReticules(ctx, BEAT_GRID, game.w, game.h, targets, game.perceivedBeatTime, game.sound, game.beatTime, superBoosted, game.gems, aimHintRender(game), game.bullets);
     // Streak orbs orbit the primary "next-beat" reticule.
     const reticuleCenter = primaryReticulePosition(game.ship, BEAT_GRID, game.w, game.h, superBoosted);
     ctx.save();

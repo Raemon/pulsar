@@ -532,7 +532,7 @@ html:has(#sound-root), body:has(> #sound-root) {
 
 #overlay.paused #overlay-subtitle { display: none; }
 
-.tutorial-controls-hint {
+.controls-hint {
   position: fixed;
   left: 50%;
   top: calc(50% + 180px);
@@ -546,18 +546,9 @@ html:has(#sound-root), body:has(> #sound-root) {
   isolation: isolate;
 }
 
-.tutorial-controls-hint.visible { opacity: 1; }
+.controls-hint.visible { opacity: 1; }
 
-.tutorial-controls-hint #tutorial-controls-hint-sub {
-  font-size: 14px;
-  letter-spacing: 0.2em;
-  color: #6ad7ff;
-  text-transform: uppercase;
-  font-weight: 300;
-  margin: 0;
-}
-
-.tutorial-controls-hint .key {
+.controls-hint .key {
   font-size: 12px;
   padding: 2px 6px;
 }
@@ -815,29 +806,6 @@ html:has(#sound-root), body:has(> #sound-root) {
   border-color: rgba(180, 235, 255, 0.8);
 }
 
-#overlay-start-tutorial {
-  pointer-events: auto;
-  cursor: pointer;
-  padding: 12px 28px;
-  font: inherit;
-  font-size: 14px;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  color: rgba(216, 243, 255, 0.7);
-  background: transparent;
-  border: 1px solid rgba(106, 215, 255, 0.25);
-  border-radius: 4px;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-#overlay-start-tutorial:hover {
-  background: rgba(106, 215, 255, 0.1);
-  color: #fff;
-  border-color: rgba(180, 235, 255, 0.6);
-}
-
-#overlay-start-tutorial.hidden { display: none; }
-
 .key {
   display: inline-block;
   padding: 3px 9px;
@@ -970,12 +938,11 @@ body.reel-active #hud-right {
   pointer-events: none;
 }
 
-/* Same for the coaching UI the re-sim re-arms as it replays the pilot's first
+/* Same for the coaching UI the re-sim re-arms as it replays the pilot's opening
    wave: the hints belong to whoever is holding the controls, and nobody is.
    Hidden rather than disarmed — the flags behind them are sim state the
    re-simulation has to keep. */
-body.reel-active .first-wave-hint,
-body.reel-active .tutorial-controls-hint,
+body.reel-active .controls-hint,
 body.reel-active #wave-announce,
 body.reel-active #wave-summary {
   display: none;
@@ -2678,8 +2645,8 @@ li.lb-self .lb-name-link:hover {
 }
 
 /* Chapter announcement — fades in mirroring the main menu title's font/size
-   so the unlock reads as a story beat, not a HUD toast. Overlaps the tutorial
-   control row (`.tutorial-controls-hint` is top: 50% + 180px); showUnlockToast
+   so the unlock reads as a story beat, not a HUD toast. Overlaps the start-of-run
+   controls row (`.controls-hint` is top: 50% + 180px); showUnlockToast
    fades that row out when the title appears. The inner span gets the scaleX
    squeeze that the menu title uses; the outer element handles centering + fade
    so the transforms don't fight. */
@@ -2940,174 +2907,15 @@ li.lb-self .lb-name-link:hover {
   100% { transform: scale(1);    }
 }
 
-/* Wave-1 tutorial hint — mimics the overlay-title styling (Space Grotesk
-   700, mixed case, wide tracking, horizontally squished, cyan with a blue
-   glow) at a quieter scale so it reads as a prompt, not a title. Stage 1
-   sits above the ship; stages 2 and 3 share the lower-third slot. The
-   `.visible` toggle in <FirstWaveHint> drives a 1s cinematic crossfade with
-   a small drift so the line settles in rather than snapping. */
-.first-wave-hint {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%) translateZ(0);
-  pointer-events: none;
-  text-align: center;
-  opacity: 0;
-  transition: opacity 1000ms ease-out;
-  z-index: 5;
-  /* Promote to its own compositor layer so the canvas underneath isn't
-     repainted when the heavy text-shadows or pip box-shadows change. */
-  will-change: opacity;
-  isolation: isolate;
-}
-
-.first-wave-hint--top {
-  top: calc(50% - 200px);
-}
-
-.first-wave-hint--bottom {
-  top: calc(50% + 180px);
-}
-
-.first-wave-hint.visible {
-  opacity: 1;
-}
-
-.first-wave-hint__line,
-.first-wave-hint__sub {
-  font-weight: 700;
-  color: #c8efff;
-  letter-spacing: 0.18em;
-  transform: scaleX(0.78);
-  transform-origin: center;
-  display: inline-block;
-  line-height: 1.3;
-}
-
-.first-wave-hint__line {
-  font-size: clamp(9px, 1.05vw, 20px);
-  opacity: 0.7;
-  font-weight: 400;
-}
-
-.first-wave-hint__accent {
-  color: #ffffff;
-}
-
-.first-wave-hint__sub {
-  display: block;
-  margin-top: 20px;
-  font-size: clamp(6.5px, 1vw, 18px);
-  opacity: 0;
-  font-weight: 400;
-  transition: opacity 1000ms ease-out;
-}
-
-.first-wave-hint__sub.visible {
-  opacity: 0.85;
-}
-
-/* Progress pips — small diamonds (rotated squares) below the tooltip text.
-   Start hollow (border only); flip to a solid blue fill + soft glow when the
-   matching task condition is met. The pip row has its own margin so it sits
-   visibly below the text without crowding it. */
-.first-wave-hint__pips {
-  display: flex;
-  justify-content: center;
-  gap: 14px;
-  margin-top: 18px;
-}
-
-.first-wave-hint__pip {
-  width: 10px;
-  height: 10px;
-  transform: rotate(45deg);
-  border: 1.5px solid rgba(140, 215, 255, 0.6);
-  background: transparent;
-  transition:
-    background 400ms ease-out,
-    border-color 400ms ease-out;
-}
-
-.first-wave-hint__pip.filled {
-  background: #ffffff;
-  border-color: #ffffff;
-}
-
-/* the "Hold your reticule…" second line sits below the hover circle, smaller. */
-.first-wave-hint__line--sub {
-  font-size: clamp(8px, 0.95vw, 16px);
-  opacity: 0.6;
-  margin-top: 4px;
-}
-
-/* hover-commit circle (tutorial stage 3) — a conic "pie" that fills 0→full as the
-   player holds their reticule on a first-beat dot (--p driven from JS, 0..1). */
-.first-wave-hint__circle {
-  position: relative;
-  width: 58px;
-  height: 58px;
-  margin: 16px auto 10px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(106, 215, 255, 0.4);
-  background: conic-gradient(rgba(106, 215, 255, 0.85) calc(var(--p, 0) * 360deg), rgba(106, 215, 255, 0.08) 0);
-  box-shadow: 0 0 16px rgba(76, 182, 255, 0.4);
-  transition: background 90ms linear;
-}
-
-.first-wave-hint__circle-core {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1px dashed rgba(180, 232, 255, 0.85);
-  box-shadow: 0 0 8px rgba(140, 224, 255, 0.55), inset 0 0 6px rgba(140, 224, 255, 0.35);
-}
-
-.first-wave-hint__circle-core::before,
-.first-wave-hint__circle-core::after {
-  content: "";
-  position: absolute;
-  background: rgba(220, 244, 255, 0.9);
-  box-shadow: 0 0 6px rgba(140, 224, 255, 0.8);
-}
-
-.first-wave-hint__circle-core::before {
-  left: 50%;
-  top: -6px;
-  bottom: -6px;
-  width: 1px;
-  transform: translateX(-50%);
-}
-
-.first-wave-hint__circle-core::after {
-  top: 50%;
-  left: -6px;
-  right: -6px;
-  height: 1px;
-  transform: translateY(-50%);
-}
-
-/* controls hint (tutorial stage 1) — each control fades to barely visible once used. */
-.tutorial-controls-hint__title {
-  margin: 0 0 12px;
-  font-size: 14px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: #6ad7ff;
-  font-weight: 300;
-}
-
-.tutorial-controls-hint__keys {
+/* start-of-run controls hint — each control fades to barely visible once used. */
+.controls-hint__keys {
   display: flex;
   gap: 24px;
   align-items: center;
   justify-content: center;
 }
 
-.tch-ctrl {
+.controls-hint__ctrl {
   font-size: 12px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -3116,16 +2924,16 @@ li.lb-self .lb-name-link:hover {
   transition: opacity 500ms ease;
 }
 
-.tch-ctrl.used { opacity: 0.1; }
+.controls-hint__ctrl.used { opacity: 0.1; }
 
 /* each key glyph dims the moment its own key is pressed, independent of the row's
-   label (which only dims once every key in the row is used, via .tch-ctrl.used). */
-.tutorial-controls-hint .key {
+   label (which only dims once every key in the row is used, via .controls-hint__ctrl.used). */
+.controls-hint .key {
   transition: opacity 500ms ease;
 }
-.tutorial-controls-hint .key.used { opacity: 0; }
+.controls-hint .key.used { opacity: 0; }
 /* once the whole row dims, the row-level fade carries it — don't compound. */
-.tch-ctrl.used .key.used { opacity: 1; }
+.controls-hint__ctrl.used .key.used { opacity: 1; }
 
 /* Dev log: one top-left element that morphs between three states — a
    collapsed button, a slightly-expanded teaser of the newest entry for

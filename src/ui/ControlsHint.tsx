@@ -1,14 +1,14 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { TUTORIAL_CONTROLS, emptyTutorialControlsUsed, type TutorialControlsUsed } from "../game/controlBindings";
+import { CORE_CONTROLS, emptyCoreControlsUsed, type CoreControlsUsed } from "../game/controlBindings";
 
 // each key glyph fades as the player presses it; whole hint fades once all keys are used
 
 const FADE_MS = 800;
 
-export const TutorialControlsHint = () => {
+export const ControlsHint = () => {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [used, setUsed] = useState<TutorialControlsUsed>(emptyTutorialControlsUsed);
+  const [used, setUsed] = useState<CoreControlsUsed>(emptyCoreControlsUsed);
   const timeoutsRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export const TutorialControlsHint = () => {
     };
     const show = () => {
       clearAll();
-      setUsed(emptyTutorialControlsUsed());
+      setUsed(emptyCoreControlsUsed());
       setMounted(true);
       schedule(() => setVisible(true), 32);
     };
@@ -30,35 +30,28 @@ export const TutorialControlsHint = () => {
       setVisible(false);
       schedule(() => setMounted(false), FADE_MS);
     };
-    const onStage = (e: Event) => {
-      const stage = (e as CustomEvent<{ stage: number }>).detail.stage;
-      if (stage === 1) show();
-      else hide();
-    };
     const onShow = () => show();
     const onDismiss = () => hide();
-    const onControls = (e: Event) => setUsed((e as CustomEvent<TutorialControlsUsed>).detail);
-    window.addEventListener("first-wave-hint:stage", onStage as EventListener);
+    const onControls = (e: Event) => setUsed((e as CustomEvent<CoreControlsUsed>).detail);
     window.addEventListener("controls-hint:show", onShow as EventListener);
     window.addEventListener("controls-hint:dismiss", onDismiss as EventListener);
-    window.addEventListener("tutorial:controls", onControls as EventListener);
+    window.addEventListener("controls-hint:used", onControls as EventListener);
     return () => {
-      window.removeEventListener("first-wave-hint:stage", onStage as EventListener);
       window.removeEventListener("controls-hint:show", onShow as EventListener);
       window.removeEventListener("controls-hint:dismiss", onDismiss as EventListener);
-      window.removeEventListener("tutorial:controls", onControls as EventListener);
+      window.removeEventListener("controls-hint:used", onControls as EventListener);
       clearAll();
     };
   }, []);
 
   if (!mounted) return null;
   return (
-    <div className={`tutorial-controls-hint${visible ? " visible" : ""}`}>
-      <div className="tutorial-controls-hint__keys">
-        {TUTORIAL_CONTROLS.map((ctrl) => {
+    <div className={`controls-hint${visible ? " visible" : ""}`}>
+      <div className="controls-hint__keys">
+        {CORE_CONTROLS.map((ctrl) => {
           const rowUsed = ctrl.keys.every((k) => used[k.action]);
           return (
-            <span key={ctrl.label} className={`tch-ctrl${rowUsed ? " used" : ""}`}>
+            <span key={ctrl.label} className={`controls-hint__ctrl${rowUsed ? " used" : ""}`}>
               {ctrl.keys.map((k, i) => (
                 <Fragment key={k.action}>
                   {i > 0 ? " " : ""}

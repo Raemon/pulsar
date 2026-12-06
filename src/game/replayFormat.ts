@@ -83,10 +83,10 @@ export const REPLAY_FORMAT_VERSION = 65;
 //   tier, and stops the ship's ram from breaking any beat cube, so a v63 run with
 //   a beat cube re-sims differently.
 // v65 replaces the rookie warm-up (Wave 0 rock, then Wave 0 beat cube) with a
-//   scripted intro on display waves 1–6 for every non-veteran run, starts the
-//   guided tutorial's real play on Wave 1, and makes a veteran's opening-wave
-//   crystal a seeded coin flip between beat cube and blue crystal. v64 runs
-//   re-sim into different wave rosters.
+//   scripted intro on display waves 1–6 for every non-veteran run, makes a
+//   veteran's opening-wave crystal a seeded coin flip between beat cube and blue
+//   crystal, and drops the guided tutorial along with the header's `tutorial`
+//   flag. v64 runs re-sim into different wave rosters.
 
 // v2 added tutorial/veteran/bindings so wave-1 spawn (which forks on those
 //   flags) and per-action key mapping reproduce on a different machine.
@@ -255,9 +255,8 @@ export type ReplayHeader = {
   dpr: number;
   keyVocab: string[];
   startedAt: number;
-  // pre-sim flags that fork beginFirstWaveByTutorialFlag — without these the
-  //   watcher's localStorage decides wave 1, which can disagree with the run.
-  tutorial: boolean;
+  // pre-sim flag that forks beginFirstWave (rookie intro vs normal ramp) —
+  //   without it the watcher's localStorage decides, which can disagree with the run.
   veteran: boolean;
   // recorded action→keys map so the replay-time isDown lookup matches the
   //   recording even if the watcher has rebound their controls.

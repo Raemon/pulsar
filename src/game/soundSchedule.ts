@@ -102,8 +102,8 @@ export const SOUND_LOAD_SCHEDULE: readonly SoundLoadEntry[] = [
   // of seconds, so every tier is reachable inside the opening exchange.
   { name: "chargeBed", keys: [0, 1, 2, 3, 4], wave: 1, gate: true },
   { name: "laserShot", keys: [0, 1, 2, 3, 4], wave: 1, gate: true },
-  // Hovering a first-beat dot is the tutorial's first milestone; the base,
-  // octave and lock hums are the ones a new player reaches immediately.
+  // The base, octave and lock first-dot hums are the ones a new player reaches
+  // immediately, just by hovering a first-beat dot.
   { name: "firstDotHum", keys: [0, 1, 2], wave: 1, gate: true },
 
   // ── Wave 1, paced ──────────────────────────────────────────────────────
