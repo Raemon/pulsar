@@ -7,7 +7,8 @@ import { ENTITY_CONFIG, ENTITY_STATS, entityStat } from "./game/entityConfig";
 import { SHIP_BODY_RADIUS, SHIP_HALO_OFFSET, SHIP_NOSE_MUL, SHIP_WING_ANGLE, haloReach } from "./ship/shipHitbox";
 import { PRONG_ANGLE_STEP } from "./ship/shipWeapons";
 import { drawGlow } from "./glow";
-import { renderBeatFragility, beatBodyAlpha } from "./game/beatShieldRender";
+import { paintBeatCube, renderBeatShield } from "./game/beatShieldRender";
+import { BEAT_GRID } from "./game/rhythmConstants";
 
 const HUE_PALETTE = [185, 200, 220, 250, 280, 310, 330];
 
@@ -165,17 +166,14 @@ export type AsteroidSize = "huge" | "large" | "medium" | "small";
 // arcs from it and pays its resonance bounty, exactly like a Bassteroid piece.
 // Rare across display-levels 5-9, then a common obstacle afterwards.
 //
-// "beatShieldCrystal" is a slow, heavy 1 HP deep-blue crystal cube behind DR 3
-// that is shielded — immune to everything — outside the beat window. It thins
-// to near-clear glass for an instant on each beat to mark that fragility. Only
-// an on-beat hit (fired and landed inside the window) reaches its armour. It breaks into
-// 2 ruby "beatShieldCrystalSmall" pieces with the same shield, and each of those
-// into 2 gold "beatShieldCrystalTiny" pieces that don't split.
-// game/beatShield.ts owns the shield state renderers read.
+// "beatShieldCrystal" is a slow, heavy 1 HP ruby shield cube behind DR 3 that
+// is immune to everything outside the beat window. Only an on-beat hit (fired
+// and landed inside the window) reaches its armour. Its translucent shell shows
+// the two blue "beatShieldCrystalSmall" shields it breaks into, and each of
+// those the two solid gold "beatShieldCrystalTiny" relics that don't split. All
+// three tiers carry the same beat shield; most cubes enter as the blue tier.
+// game/beatShield.ts owns the shield state renderers read; beatShieldRender draws it.
 export type AsteroidKind = "normal" | "bassA" | "bassB" | "bassC" | "bassD" | "chime" | "bell" | "warble" | "citadel" | "boss" | "bossHemisphere" | "bossEye" | "bossPlate" | "bossIrisShard" | "bossEmber" | "sepulchre" | "pallbearer" | "asteroidWithGem" | "burstGemMedium" | "burstGemBig" | "solidCrystal" | "solidCrystalSmall" | "glassPrison" | "bigGlassPrison" | "wraith" | "cathedralKeystone" | "glassShard" | "columnDrum" | "rubbleBlock" | "torus" | "torusArc" | "torusChunk" | "metalChunk" | "metalShard" | "superBassCrystal" | "beatShieldCrystal" | "beatShieldCrystalSmall" | "beatShieldCrystalTiny";
-
-// The beat cube's flat table face, as a fraction of its half-side.
-export const BEAT_CUBE_TABLE = 0.55;
 
 export const isBeatShieldKind = (kind: AsteroidKind): boolean =>
   kind === "beatShieldCrystal" || kind === "beatShieldCrystalSmall" || kind === "beatShieldCrystalTiny";
@@ -1502,14 +1500,12 @@ export class Asteroid {
   // flag only swaps paintSolidCrystalBody's material.
   isPrisonShard = false;
 
-  // Beat-shield render state, written every frame by game/beatShield.ts
-  // (tickBeatShields) off perceivedBeatTime; constant on every other kind.
+  // Beat-shield render state: the perceivedBeatTime (seconds) game/beatShield.ts
+  // (tickBeatShields) copies on every frame; constant on every other kind.
   // Visual only — damage is gated per hit on that hit's own onBeat judgement
-  // (beatShieldBlocks), never on these.
-  //   beatShieldPhase: signed beats-from-centre in window half-widths — −1 as
-  //     the window opens, 0 on the beat, +1 as it closes; |x| > 1 outside it
-  //     (shield closed / immune), and 1 − |x| is how far open it is.
-  beatShieldPhase = -2;
+  // (beatShieldBlocks), never on this. Starts half a beat off so a cube that
+  // has not been ticked sits at rest.
+  beatShieldClock = BEAT_GRID / 2;
 
   constructor(pos: Vec, vel: Vec, size: AsteroidSize, hue?: number, kind: AsteroidKind = "normal", inheritBass?: BassShip) {
     this.pos = pos;
@@ -1970,7 +1966,7 @@ export class Asteroid {
     if (isCitadel) this.paintCitadelShell(ctx);
     if (this.kind === "asteroidWithGem") this.paintEmbeddedGem(ctx);
     if (this.kind === "solidCrystal" || this.kind === "solidCrystalSmall") this.paintSolidCrystalBody(ctx);
-    if (isBeatShieldKind(this.kind)) this.paintBeatCubeBody(ctx);
+    if (isBeatShieldKind(this.kind)) paintBeatCube(ctx, this);
     if (isBurstGem(this.kind)) this.paintBurstGemBody(ctx);
     if (isGlassPrison(this.kind)) this.paintGlassPrisonBody(ctx);
     if (this.kind === "bell") this.paintCathedralFragmentBody(ctx);
@@ -3474,105 +3470,6 @@ export class Asteroid {
     ctx.restore();
   }
 
-  // Corner k (0..3, clockwise) of a square with this half-side, squared up to
-  // the cube's silhouette. Shared by the solid and glass beat-cube painters.
-  cubeCorner(k: number, half: number): Vec {
-    const a = this.squareTilt() + Math.PI / 4 + (k * Math.PI) / 2;
-    return v(Math.cos(a) * half * Math.SQRT2, Math.sin(a) * half * Math.SQRT2);
-  }
-
-  // The beat-shield cube: deep sapphire with a step cut — a flat table face
-  // ringed by four bevels, each flat-shaded by its true normal against the
-  // upper-left light, so it reads as cut gem rather than a pyramid. A dim core
-  // lights it from within.
-  private paintBeatCubeBody(ctx: CanvasRenderingContext2D) {
-    const H = this.hue, R = this.radius;
-    const lightX = -0.7, lightY = -0.72;
-    const corner = (k: number, half: number) => this.cubeCorner(k, half);
-    const table = R * BEAT_CUBE_TABLE;
-    ctx.save();
-    this.traceOutline(ctx);
-    ctx.clip();
-    ctx.globalCompositeOperation = "source-over";
-
-    const body = ctx.createRadialGradient(-R * 0.32, -R * 0.42, R * 0.05, 0, 0, R * 1.4);
-    body.addColorStop(0, `hsla(${H - 6}, 80%, 38%, 1)`);
-    body.addColorStop(0.5, `hsla(${H + 2}, 85%, 18%, 1)`);
-    body.addColorStop(1, `hsla(${H + 10}, 90%, 7%, 1)`);
-    ctx.fillStyle = body;
-    ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
-
-    for (let k = 0; k < 4; k++) {
-      const o0 = corner(k, R * 1.05), o1 = corner(k + 1, R * 1.05);
-      const i0 = corner(k, table), i1 = corner(k + 1, table);
-      const nx = (o0.x + o1.x) / 2, ny = (o0.y + o1.y) / 2;
-      const f = (nx * lightX + ny * lightY) / (Math.hypot(nx, ny) || 1);
-      const L = Math.max(5, 12 + Math.max(0, f) * 30 + Math.min(0, f) * 7);
-      ctx.fillStyle = `hsla(${H - f * 6}, ${80 + Math.max(0, f) * 8}%, ${L}%, 0.7)`;
-      ctx.beginPath();
-      ctx.moveTo(o0.x, o0.y);
-      ctx.lineTo(o1.x, o1.y);
-      ctx.lineTo(i1.x, i1.y);
-      ctx.lineTo(i0.x, i0.y);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.beginPath();
-    for (let k = 0; k < 4; k++) {
-      const p = corner(k, table);
-      if (k === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    }
-    ctx.closePath();
-    const face = ctx.createLinearGradient(-table, -table, table, table);
-    face.addColorStop(0, `hsla(${H - 8}, 82%, 34%, 0.85)`);
-    face.addColorStop(1, `hsla(${H + 6}, 88%, 15%, 0.85)`);
-    ctx.fillStyle = face;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = `hsla(${H - 12}, 80%, 74%, 0.4)`;
-    ctx.stroke();
-
-    ctx.globalCompositeOperation = "lighter";
-    const core = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.75);
-    core.addColorStop(0, `hsla(${H - 14}, 95%, 55%, 0.24)`);
-    core.addColorStop(1, `hsla(${H - 14}, 95%, 50%, 0)`);
-    ctx.fillStyle = core;
-    ctx.fillRect(-R, -R, R * 2, R * 2);
-    ctx.globalCompositeOperation = "source-over";
-
-    const spec = ctx.createRadialGradient(-R * 0.4, -R * 0.46, 0, -R * 0.4, -R * 0.46, R * 0.4);
-    spec.addColorStop(0, `hsla(${H - 20}, 70%, 88%, 0.45)`);
-    spec.addColorStop(0.4, `hsla(${H - 12}, 70%, 66%, 0.14)`);
-    spec.addColorStop(1, `hsla(${H}, 70%, 50%, 0)`);
-    ctx.fillStyle = spec;
-    ctx.fillRect(-R, -R, R * 1.2, R * 1.2);
-
-    let glint = corner(0, R * 0.9), bestF = -2;
-    for (let k = 0; k < 4; k++) {
-      const p = corner(k, R * 0.9);
-      const f = p.x * lightX + p.y * lightY;
-      if (f > bestF) { bestF = f; glint = p; }
-    }
-    ctx.fillStyle = `hsla(${H - 24}, 60%, 95%, 0.75)`;
-    ctx.beginPath();
-    ctx.arc(glint.x, glint.y, Math.max(1.1, R * 0.05), 0, TAU);
-    ctx.fill();
-
-    ctx.lineJoin = "miter";
-    ctx.miterLimit = 4;
-    ctx.strokeStyle = `hsla(${H + 6}, 80%, 3%, 0.96)`;
-    ctx.lineWidth = 3.2;
-    this.traceOutline(ctx);
-    ctx.stroke();
-    ctx.strokeStyle = `hsla(${H - 12}, 85%, 72%, 0.6)`;
-    ctx.lineWidth = 1.1;
-    this.traceOutline(ctx, 0.95);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   // The superBassCrystal: a flat slab of void, far darker than the tungsten it
   // came out of. Near-black fill with only the faintest upper-left lift, and a
   // hairline cold edge so the square still separates from the starfield. The
@@ -4401,7 +4298,7 @@ export class Asteroid {
     return 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
   }
 
-  private squareTilt(): number {
+  squareTilt(): number {
     const step = TAU / this.outlineSamples;
     const rawTilt = this.harmonics.reduce((s, h) => s + h.phase * h.freq, 0);
     return Math.round(rawTilt / step) * step;
@@ -6223,10 +6120,7 @@ export class Asteroid {
     if (isWarble && this.warbleBlurSprite) {
       this.renderWarbleBody(ctx);
     } else if (this.sprite) {
-      // The beat cube thins to glass on the beat (beatShieldRender).
-      ctx.globalAlpha = isBeatShieldKind(this.kind) ? beatBodyAlpha(this) : 1;
       ctx.drawImage(this.sprite, -this.spriteHalfSize, -this.spriteHalfSize);
-      ctx.globalAlpha = 1;
     }
     ctx.globalCompositeOperation = "lighter";
 
@@ -6290,7 +6184,8 @@ export class Asteroid {
       }
     }
 
-    if (this.flashAmount > 0) {
+    // A beat cube shows its glance on its own shield (renderBeatShield).
+    if (this.flashAmount > 0 && !isBeatShieldKind(this.kind)) {
       ctx.fillStyle = `hsla(${baseHue + 30}, ${nSat}%, 95%, ${this.flashAmount * 0.25})`;
       ctx.beginPath();
       ctx.arc(0, 0, this.radius * 1.1, 0, TAU);
@@ -6305,7 +6200,7 @@ export class Asteroid {
 
     this.renderCracks(ctx);
 
-    if (isBeatShieldKind(this.kind)) renderBeatFragility(ctx, this);
+    if (isBeatShieldKind(this.kind)) renderBeatShield(ctx, this);
 
     ctx.restore();
   }

@@ -34,6 +34,10 @@ import { bossBodyInWorld } from "./camScroll";
 // CFG.burstGem.bigChance roll for the rarer big 8-fan treat.
 const rollBurstGemTier = (): AsteroidKind =>
   rng() < CFG.burstGem.bigChance ? "burstGemBig" : "burstGemMedium";
+// A beat cube enters as the blue middle tier or, at CFG.beatShieldCrystal.bigChance,
+// the ruby big one that holds two of them.
+const rollBeatCubeTier = (): AsteroidKind =>
+  rng() < CFG.beatShieldCrystal.bigChance ? "beatShieldCrystal" : "beatShieldCrystalSmall";
 
 const spawnSpeedRange = (a: Asteroid): [number, number] => {
   const [lo, hi] = SIZE_SPAWN_SPEED[a.size];
@@ -796,7 +800,7 @@ const spawnWaveAsteroids = (game: Game, claimed: BeatClaimSet, isFirstLevel: boo
   // on-beat-only beat cube and the multi-hit blue crystal — so the player meets
   // one of them right away. Both only roll per spawn after it.
   if (game.wave === OPENING_WAVE && normalCount > 0) {
-    slotKinds[Math.floor(rng() * normalCount)] = rng() < 0.5 ? "beatShieldCrystal" : "solidCrystal";
+    slotKinds[Math.floor(rng() * normalCount)] = rng() < 0.5 ? rollBeatCubeTier() : "solidCrystal";
   }
   // Introductory glassPrison wave is guaranteed one prison so the player meets
   // the new mechanic right away rather than rolling for it.
@@ -872,7 +876,7 @@ const rollSlotKind = (game: Game): AsteroidKind => {
   // Beat-shield crystal: solidCrystal's tier, rolled just ahead of it on the
   // waves after the opening wave's guaranteed crystal.
   const isBeatShield = game.wave > CFG.beatShieldCrystal.firstWave && rng() < CFG.beatShieldCrystal.perSpawnChance;
-  if (isBeatShield) return "beatShieldCrystal";
+  if (isBeatShield) return rollBeatCubeTier();
   return rollRockOrCrystal(game);
 };
 
@@ -891,10 +895,10 @@ const rollRock = (game: Game): AsteroidKind => {
 
 type SpawnSpec = { kind: AsteroidKind | undefined; size: AsteroidSize };
 
-// Solid / beat-shield crystal + metal chunk are medium-sized; the other specials spawn large.
+// Solid crystal, beat cubes + metal chunk are medium-sized; the other specials spawn large.
 const specialSpawn = (kind: AsteroidKind): SpawnSpec => ({
   kind,
-  size: kind === "solidCrystal" || kind === "beatShieldCrystal" || kind === "metalChunk" ? "medium" : "large",
+  size: kind === "solidCrystal" || isBeatShieldKind(kind) || kind === "metalChunk" ? "medium" : "large",
 });
 
 // Huge rocks only start appearing at display wave 3 (internal wave 4).
@@ -937,6 +941,7 @@ const placeWaveSpawns = (game: Game, spawns: readonly SpawnSpec[], claimed: Beat
 //   a gem rock, the blue crystal, both, the beat cube, all of them, then a
 //   bassteroid. Wave events stay off through them; display wave 7 picks the
 //   normal ramp up where it would be.
+//   beatCube: always the blue middle tier, never the ruby big one.
 //   rock: a large rock carrying a gem at the normal odds (gemRock always does).
 //   rockOrCrystal: a blue crystal at its normal odds, else a rock.
 //   anyRock: a normal wave's full slot roll.
@@ -967,7 +972,7 @@ const spawnRookieIntroLevel = (game: Game, level: readonly RookieSlot[], isFirst
         break;
       }
       case "blueCrystal": fixedSpawns.push(specialSpawn("solidCrystal")); break;
-      case "beatCube": fixedSpawns.push(specialSpawn("beatShieldCrystal")); break;
+      case "beatCube": fixedSpawns.push(specialSpawn("beatShieldCrystalSmall")); break;
       case "rockOrCrystal": rolledKinds.push(rollRockOrCrystal(game)); break;
       case "anyRock": rolledKinds.push(rollSlotKind(game)); break;
       case "bassteroid": bassKinds.push(randomBassKind()); break;

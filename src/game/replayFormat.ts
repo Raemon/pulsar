@@ -1,7 +1,7 @@
 // Replay wire format. JSON shape is stable across (v: 2) revisions; bump the
 // version when the binary layout or sim semantics change.
 
-export const REPLAY_FORMAT_VERSION = 65;
+export const REPLAY_FORMAT_VERSION = 66;
 
 // v38 corrects Sepulchre bearer timing and release. v39 shortens the arrival
 //   and preserves combo when the bier breaks. Each changes the encounter's
@@ -87,6 +87,10 @@ export const REPLAY_FORMAT_VERSION = 65;
 //   veteran's opening-wave crystal a seeded coin flip between beat cube and blue
 //   crystal, and drops the guided tutorial along with the header's `tutorial`
 //   flag. v64 runs re-sim into different wave rosters.
+// v66 makes most beat cubes enter as the blue middle tier (the rookie intro's
+//   always; elsewhere a seeded 60/40 roll against the ruby big tier), raises the
+//   per-slot beat-cube chance, and swaps the tiers' colours. v65 runs re-sim into
+//   different wave rosters.
 
 // v2 added tutorial/veteran/bindings so wave-1 spawn (which forks on those
 //   flags) and per-action key mapping reproduce on a different machine.

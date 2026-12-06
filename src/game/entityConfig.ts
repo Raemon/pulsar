@@ -316,7 +316,9 @@ export const ENTITY_CONFIG = {
   // Combat stats (hp/score/radius/damageReduction) live in ENTITY_STATS.
   beatShieldCrystal: {
     firstWave: 2,
-    perSpawnChance: 0.08,
+    perSpawnChance: 0.12,
+    // A rolled cube is the ruby big tier this often, else the blue middle tier.
+    bigChance: 0.4,
     // Slower again than solidCrystal's 0.5, fed to the rhythm aligner scaled.
     spawnSpeedMul: 0.4,
     // Both tiers' weight in applyKnockback / bomb bounces (a metalChunk is 16).
@@ -718,25 +720,25 @@ export const ENTITY_STATS: Partial<Record<AsteroidKind, EntityStats>> = {
     damageReduction: 3,
     outlineSamples: 6,
   },
+  // Ruby: the big tier, a shield around two blue ones.
   beatShieldCrystal: {
     hp: 1,
     score: 450,
     radius: 45,
-    hue: 222,
-    damageReduction: 3,
-    outlineSamples: 16,
-  },
-  // Ruby: the pieces are the inside the blue cube shows when it cracks open on the beat.
-  beatShieldCrystalSmall: {
-    hp: 1,
-    score: 225,
-    radius: 24,
     hue: 354,
     damageReduction: 3,
     outlineSamples: 16,
   },
-  // Gold: the last, smallest tier — what the ruby shows when it cracks open. Its
-  // own core is white-hot, so it flashes white on the beat.
+  // Blue: the middle tier, a shield around two gold relics.
+  beatShieldCrystalSmall: {
+    hp: 1,
+    score: 225,
+    radius: 24,
+    hue: 222,
+    damageReduction: 3,
+    outlineSamples: 16,
+  },
+  // Gold: the last, smallest tier — the solid relic every shield holds.
   beatShieldCrystalTiny: {
     hp: 1,
     score: 110,

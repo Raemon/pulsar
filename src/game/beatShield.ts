@@ -2,7 +2,6 @@ import type { Game } from "../Game";
 import type { Asteroid } from "../Asteroid";
 import { isBeatShieldKind } from "../Asteroid";
 import { Vec, toroidalDelta } from "../vec";
-import { beatOffsetFor, beatWindow } from "./rhythmGate";
 import { emitBounceSparks } from "./particleBursts";
 import { popupShielded } from "./popups";
 import { isVeteranPilot } from "./veteran";
@@ -12,17 +11,13 @@ import { registerBeatCubeOffBeatHit } from "./aimHint";
 // on-beat window is open (rhythmGate.isInBeatWindow on perceivedBeatTime), so
 // the shield opens and closes on the same beat the player hears and is judged on.
 
-// Signed distance from the nearest beat in window half-widths: −1 as the window
-// opens, 0 on the beat, +1 as it closes; |x| > 1 while the shield is up.
-export const beatShieldPhase = (game: Game, time: number = game.perceivedBeatTime): number =>
-  beatOffsetFor(game, time) / beatWindow(game);
-
-// Copies the shield state onto every beat-shield crystal for render(), which
-// has no Game. Runs right after beatTime advances (bassClock.tickBassBeats).
+// Copies the beat clock the player hears onto every beat-shield crystal for
+// render(), which has no Game. Runs right after beatTime advances
+// (bassClock.tickBassBeats).
 export const tickBeatShields = (game: Game) => {
   for (const a of game.asteroids) {
     if (!isBeatShieldKind(a.kind)) continue;
-    a.beatShieldPhase = beatShieldPhase(game);
+    a.beatShieldClock = game.perceivedBeatTime;
   }
 };
 
