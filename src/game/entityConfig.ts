@@ -263,7 +263,8 @@ export const ENTITY_CONFIG = {
     spawnWindow: [6, 22] as [number, number],
   },
 
-  // firstWave guarantees one gem; later waves roll per spawn.
+  // Rolls per spawn from the wave after firstWave; the rookie intro's opening
+  // rock always carries one.
   asteroidWithGem: {
     firstWave: 1,
     perSpawnChance: 0.5,
@@ -309,8 +310,9 @@ export const ENTITY_CONFIG = {
 
   // Beat-shield crystal: a 1 HP crystal that is shielded (fully immune) outside
   // the beat window and only takes damage from an on-beat hit — then DR 3 still
-  // applies. It takes over solidCrystal's guaranteed intro on firstWave (and the
-  // rookie warm-up rock), then rolls per spawn like solidCrystal afterwards.
+  // applies. A veteran's opening wave guarantees one of it or a solidCrystal (a
+  // coin flip); both roll per spawn from the wave after firstWave. The rookie
+  // intro (waveDirector's ROOKIE_INTRO_LEVELS) places them by hand instead.
   // Combat stats (hp/score/radius/damageReduction) live in ENTITY_STATS.
   beatShieldCrystal: {
     firstWave: 2,

@@ -243,11 +243,11 @@ export class Game implements HudElements {
   //   progression finishes — then tutorialActive clears and waves advance.
   tutorialActive = false;
   tutorialFireHitDone = false;
-  // Non-veteran Start-button warm-up runs two single-target waves before the
-  //   first real density wave: 1 = single rock (internal wave 1), 2 = single
-  //   solid crystal (still internal wave 1), 0 = warm-up done / veteran skip.
-  //   Both warm-up clears show "Wave Complete" instead of a wave number.
-  warmupCrystalStage: 0 | 1 | 2 = 0;
+  // Non-veteran runs play the scripted intro (waveDirector's ROOKIE_INTRO_LEVELS)
+  //   on display waves 1–6 instead of the normal ramp. Fixed at run start from
+  //   the veteran flag the replay header records, so a pilot who turns veteran
+  //   mid-run keeps the intro and a replay re-sims the same waves.
+  rookieIntro = false;
   // chosen at the title screen: Start button → false, Tutorial button → true.
   //   beginFirstWaveByTutorialFlag reads this to decide whether to spawn the
   //   guided practice rock or the regular wave 1.

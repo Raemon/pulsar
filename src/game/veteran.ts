@@ -1,10 +1,10 @@
 import type { Game } from "../Game";
 
-// Veteran pilots skip the single-rock warm-up and the wave-title teaching
-// hints. The "Show Tutorial" setting is the inverse of this flag. It flips on
-// by itself exactly once, when the pilot first climbs to a 12x rhythm combo on
-// VETERAN_STREAKS_NEEDED separate streaks; after that only the setting moves
-// it, so a pilot who turns tutorials back on keeps them. Pilots stamped under
+// Veteran pilots skip the scripted rookie intro (display waves 1–6) and the
+// wave-title teaching hints. The "Show Tutorial" setting is the inverse of this
+// flag. It flips on by itself exactly once, when the pilot first climbs to a
+// 12x rhythm combo on VETERAN_STREAKS_NEEDED separate streaks; after that only
+// the setting moves it, so a pilot who turns tutorials back on keeps them. Pilots stamped under
 // the older one-streak rule keep their flag. Kept import-light so the settings
 // dialog and the reticule can read it without the wave director's graph.
 const VETERAN_KEY = "pulsar.veteran";

@@ -8,7 +8,7 @@ import { ParticleSystem } from "../Particle";
 import { v } from "../vec";
 import { syncHud, syncComboHud, syncPowerupHud } from "./hud";
 import { rebaseBeatEval } from "./rhythmGate";
-import { spawnWave, updateBgBeatIntensity, spawnTutorialSmall } from "./waveDirector";
+import { spawnWave, updateBgBeatIntensity, spawnTutorialSmall, OPENING_WAVE } from "./waveDirector";
 import { isVeteranPilot } from "./veteran";
 import { newWaveEventSchedule } from "./waveEvents";
 import { stopParade } from "./killedParade";
@@ -409,32 +409,33 @@ export const finalizeIntroToPlay = (game: Game) => {
 };
 
 // Tutorial button → guided tutorial (single practice rock + stage 1 controls hint);
-//   Start button → skips straight to the single-asteroid warm-up (displayed Wave 0).
-//   Veteran pilots (12x rhythm reached on three streaks) skip the warm-up and start on
-//   the first proper density wave instead. Used at both calibration hand-off and the
-//   direct startGame path so the two stay in sync.
+//   Start button → straight into the opening wave. Non-veterans play display
+//   waves 1–6 as the scripted rookie intro (see ROOKIE_INTRO_LEVELS); veterans
+//   (12x rhythm reached on three streaks) get the normal ramp. Used at both
+//   calibration hand-off and the direct startGame path so the two stay in sync.
 const beginFirstWaveByTutorialFlag = (game: Game, tutorial: boolean, veteran: boolean) => {
   game.tutorialControlsUsed = emptyTutorialControlsUsed();
-  // Rookie Start-button runs get the two single-target warm-ups (rock, then
-  //   crystal); tutorial + veteran runs skip them. Set unconditionally so a
-  //   restart never inherits a mid-warm-up stage from the previous run.
-  game.warmupCrystalStage = !tutorial && !veteran ? 1 : 0;
+  game.rookieIntro = !veteran;
   if (tutorial) {
     game.tutorialActive = true;
     spawnTutorialSmall(game);
     setFirstWaveHintStage(game, 1);
   } else {
     setFirstWaveHintStage(game, 0);
-    if (veteran) {
-      game.wave = 2;
-      game.pulsar.setWaveLevel(game.wave);
-      updateBgBeatIntensity(game);
-      syncHud(game);
-    }
-    spawnWave(game);
+    beginOpeningWave(game);
     game.controlsHintActive = true;
     window.dispatchEvent(new CustomEvent("controls-hint:show"));
   }
+};
+
+// Display Wave 1 opens every run's real play: right off the Start button, or
+//   once the guided tutorial (which flies internal wave 1) graduates.
+export const beginOpeningWave = (game: Game) => {
+  game.wave = OPENING_WAVE;
+  game.pulsar.setWaveLevel(game.wave);
+  updateBgBeatIntensity(game);
+  syncHud(game);
+  spawnWave(game);
 };
 
 // per-run randomised bass intro order means the wave-2/3 picks vary between runs.

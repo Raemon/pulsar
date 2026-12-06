@@ -38,7 +38,7 @@ import {
   handleFuelOrbPickups,
   expireGem,
 } from "./collisions";
-import { requestStart, showTitle, togglePause, respawn, setFirstWaveHintStage, setFirstWaveHintSubVisible, emitFirstWaveHintProgress, emitFirstWaveHintRhythmProgress, emitTutorialHoverProgress, emitTutorialControls, emitGameState, finalizeRecorder, restartReplayWorld, teardownReplay } from "./lifecycle";
+import { beginOpeningWave, requestStart, showTitle, togglePause, respawn, setFirstWaveHintStage, setFirstWaveHintSubVisible, emitFirstWaveHintProgress, emitFirstWaveHintRhythmProgress, emitTutorialHoverProgress, emitTutorialControls, emitGameState, finalizeRecorder, restartReplayWorld, teardownReplay } from "./lifecycle";
 import { syncHud, syncPowerupHud, syncComboHud, syncFuelHud } from "./hud";
 import { renderKilledRow, stopParade } from "./killedParade";
 import { recordHighlightFrame } from "./highlightTimeline";
@@ -665,7 +665,7 @@ const tickTutorialSpawn = (game: Game) => {
     if (game.asteroids.length === 0) {
       if (game.firstWaveHintStage === 0) {
         game.tutorialActive = false;
-        spawnWave(game);
+        beginOpeningWave(game);
         showWaveAnnounce(game);
       } else {
         spawnTutorialBig(game);
@@ -1584,18 +1584,12 @@ export const advanceWave = (game: Game, targetWave?: number, extraSpawnDelaySec 
   const finalRhythm = Math.max(1, game.beatCombo);
   const bestStreak = game.bestStreakThisWave;
   const driftBonuses = game.driftBonusesThisWave;
-  // Rookie warm-up: clearing the single rock (stage 1) holds at internal wave 1
-  //   to show the single crystal (stage 2); clearing that advances normally.
-  //   Both clears are titled "Wave Complete" with no number. A wave-skip
-  //   (explicit targetWave) never counts as a warm-up clear.
-  const inWarmup = targetWave === undefined && completedWave === 1 && game.warmupCrystalStage !== 0;
-  const nextStage = inWarmup && game.warmupCrystalStage === 1 ? 2 : 0;
-  const holdForWarmupCrystal = inWarmup && game.warmupCrystalStage === 1;
-  const nextWave = targetWave ?? (holdForWarmupCrystal ? completedWave : completedWave + 1);
-  // A player who clears Wave 1 without touching every control shouldn't keep
-  //   staring at the controls pane — force the fade (and release the hints
-  //   queued behind it) at the wave boundary.
-  if (displayWave(completedWave) >= 1) dismissControlsHint(game);
+  const nextWave = targetWave ?? completedWave + 1;
+  // A player who clears the opening waves without touching every control
+  //   shouldn't keep staring at the controls pane — force the fade (and release
+  //   the hints queued behind it) at the wave boundary. The rookie intro's
+  //   first waves hold only a target or three, so rookies get three to try.
+  if (displayWave(completedWave) >= (game.rookieIntro ? 3 : 1)) dismissControlsHint(game);
   game.sound.play("waveClear");
   game.sound.play("pulsarHum");
   game.pulsar.waveClear();
@@ -1611,12 +1605,9 @@ export const advanceWave = (game: Game, targetWave?: number, extraSpawnDelaySec 
   //   whole summary on the same grid the bgBeat pulse plays on.
   const bonus = (maxRhythm + finalRhythm + driftBonuses + bestStreak) * 100;
   const schedule = buildSummarySchedule(game.beatTime, bonus, extraSpawnDelaySec);
-  showWaveSummary(game, schedule, displayWave(completedWave), maxRhythm, finalRhythm, bestStreak, driftBonuses, inWarmup);
+  showWaveSummary(game, schedule, displayWave(completedWave), maxRhythm, finalRhythm, bestStreak, driftBonuses);
   beginWaveTransition(game, schedule, () => {
     game.wave = nextWave;
-    // Step the warm-up stage before spawnWave so it spawns the right target
-    //   (crystal on stage 2), then clears so wave 2+ behave normally.
-    if (inWarmup) game.warmupCrystalStage = nextStage;
     // opening rocks' speed keys off the peak combo of the wave just cleared, not
     //   the live combo at spawn (which a death or whiff may have already reset).
     game.waveStartRhythm = game.maxComboThisWave;
