@@ -7,7 +7,7 @@ import { ENTITY_CONFIG, ENTITY_STATS, entityStat } from "./game/entityConfig";
 import { SHIP_BODY_RADIUS, SHIP_HALO_OFFSET, SHIP_NOSE_MUL, SHIP_WING_ANGLE, haloReach } from "./ship/shipHitbox";
 import { PRONG_ANGLE_STEP } from "./ship/shipWeapons";
 import { drawGlow } from "./glow";
-import { paintBeatCube, renderBeatShield } from "./game/beatShieldRender";
+import { isShieldTier, paintBeatCube, renderBeatShield } from "./game/beatShieldRender";
 import { BEAT_GRID } from "./game/rhythmConstants";
 
 const HUE_PALETTE = [185, 200, 220, 250, 280, 310, 330];
@@ -6108,7 +6108,9 @@ export class Asteroid {
     // so the rock sits against the starfield instead of glowing through it.
     // Metal hull and its purple square are the same: drawn opaque, not glowing through.
     const isArchitectural = this.kind === "bell" || this.kind === "pallbearer" || CATHEDRAL_DEBRIS_KINDS.includes(this.kind) || isMetalHull(this.kind) || this.kind === "superBassCrystal" || isBeatShieldKind(this.kind);
-    ctx.globalCompositeOperation = isArchitectural ? "source-over" : "lighter";
+    // A beat cube's shield tiers are force fields and glow through the void like
+    // the living kinds; only its gold relic sits opaque.
+    ctx.globalCompositeOperation = isArchitectural && !isShieldTier(this.kind) ? "source-over" : "lighter";
 
     // A warble dims its whole body toward the void as it phases out. Under the
     // additive blend, a low globalAlpha reads as "fading into nothing" rather
