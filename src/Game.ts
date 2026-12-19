@@ -310,7 +310,7 @@ export class Game implements HudElements {
   //   Audio-only — never checkpointed, never read by the sim.
   beatCues: BeatCue[] = [];
   // The press (ship.warpChargeStartBeatTime) whose Warp Cannon tap voice has
-  //   sounded (warpCannon.tickWarpChargeSound). Audio-only.
+  //   sounded (gameUpdate.voiceWarpPress). Audio-only.
   warpPressVoicedAt = NaN;
   // Which CORE_CONTROLS actions the player has pressed since the start-of-run
   //   controls hint opened; once all are used the hint dismisses.

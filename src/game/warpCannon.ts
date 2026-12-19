@@ -214,19 +214,12 @@ export const renderWarpShots = (ctx: CanvasRenderingContext2D, bullets: Readonly
 };
 
 // ── The charge ────────────────────────────────────────────────────────────────
-// The pellet forming in the ship's bulb (the Warp Cannon round on its belly)
-// while the trigger is held: a dark mouth that swells smoothly the whole time
-// it's held, and around it one tilted horizon per tier banked, each precessing
-// at its own rate so they cross and lens each other like nested warps. Count
-// the bright horizons and you know the shot. The next tier's horizon is already
-// forming: a faint, wobbling ring that condenses in from outside as the tier
-// nears and snaps bright onto its orbit as it ticks in, the mouth springing the
-// last of its step open with it and throwing off a split ripple like the
-// shot's wake. Starlight spirals in throughout. At full charge the horizons
-// stop wandering and fall into line on every beat, one white limb throbbing
-// in time: release. Kept small — the growth flattens tier on tier, so a full
-// charge never dwarfs the hull. Reads the sim's perceived beat clock, the same
-// one the release is judged on.
+// The pellet forming in the ship's bulb while the trigger is held: a dark mouth
+// swelling smoothly the whole hold, ringed by one precessing horizon per tier
+// banked — count them and you know the shot. The next one condenses in from
+// outside and snaps onto its orbit as its tier ticks in. At full charge the
+// horizons fall into line on every beat: release. Reads the perceived beat
+// clock, the one the release is judged on.
 const CHARGE_MOTES = 7;
 const CHARGE_PULL_SEC = 0.55;
 // Mouth radius: from a bulb-sized pinhole, flattening toward its ceiling.
@@ -234,9 +227,11 @@ const BULB_R0 = 2.6;
 const BULB_RMAX = 8;
 // The share of each tier's step the mouth grows across the hold; the rest springs in at the tier-up.
 const BULB_HOLD_SHARE = 0.8;
-// Each tier's horizon colour, cooling from the off-beat cyan to violet, then white-hot.
-const TIER_HUE = [185, 212, 250, 0];
+// Each tier's horizon colour, cooling from the off-beat cyan to violet; full charge is white-hot.
+const TIER_HUE = [185, 212, 250];
 const RIPPLE_SEC = 0.3;
+// How long a freshly banked horizon burns bright.
+const HORIZON_POP_SEC = 0.25;
 
 const bulbRadius = (x: number): number => BULB_R0 + (BULB_RMAX - BULB_R0) * (1 - Math.exp(-0.6 * Math.max(-0.4, x)));
 
@@ -276,7 +271,7 @@ const paintInfall = (ctx: CanvasRenderingContext2D, mouth: number, charge: numbe
   ctx.globalAlpha = 1;
 };
 
-// One horizon: a ring at `r`, tilted to `spin` and squashed to `tilt` (1 =
+// One horizon: a ring at `r`, turned to `spin` and squashed to `tilt` (1 =
 // face-on), its rim rippled by a three-lobed wobble of `wobble`.
 const strokeHorizon = (
   ctx: CanvasRenderingContext2D, r: number, spin: number, tilt: number, wobble: number, tSec: number, style: string, width: number,
@@ -287,36 +282,32 @@ const strokeHorizon = (
   ctx.lineWidth = width;
   ctx.strokeStyle = style;
   ctx.beginPath();
-  if (wobble < 0.005) {
-    ctx.arc(0, 0, r, 0, TAU);
-  } else {
-    for (let s = 0; s <= 36; s++) {
-      const a = (s / 36) * TAU;
-      const rr = r * (1 + wobble * Math.cos(3 * a + tSec * 5));
-      if (s === 0) ctx.moveTo(rr, 0);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
+  for (let s = 0; s <= 36; s++) {
+    const a = (s / 36) * TAU;
+    const rr = r * (1 + wobble * Math.cos(3 * a + tSec * 5));
+    if (s === 0) ctx.moveTo(rr, 0);
+    else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
   }
   ctx.stroke();
   ctx.restore();
 };
 
-// Horizon i's orbit around a mouth of radius `mouth`.
-const horizonOrbit = (mouth: number, i: number): number => mouth * (1.18 + 0.14 * i);
+// Horizon i's orbit around a mouth of radius `mouth`: a fixed gap apart, so they stay countable.
+const horizonOrbit = (mouth: number, i: number): number => mouth * 1.1 + 2.3 * i;
 
 // The banked horizons, and the next one condensing in. `lock` (0..1) pulls
 // them all into one face-on limb — the full charge's beat.
 const paintHorizons = (
   ctx: CanvasRenderingContext2D, mouth: number, charge: number, toNext: number, since: number, lock: number, tSec: number,
 ): void => {
-  const pop = Math.max(0, 1 - since / 0.25);
+  const pop = Math.max(0, 1 - since / HORIZON_POP_SEC);
   for (let i = 1; i <= charge; i++) {
     const wander = 1 - lock;
     const spin = wander * (tSec * (0.6 + 0.35 * i) * (i % 2 ? 1 : -1) + i * 2.1);
     const tilt = 1 - wander * (0.5 - 0.08 * i);
     const fresh = i === charge ? pop : 0;
-    const alpha = 0.5 - 0.06 * i + 0.4 * fresh + 0.4 * lock;
-    strokeHorizon(ctx, horizonOrbit(mouth, i), spin, tilt, 0, tSec, `hsla(${tierTintOf(i)}, 82%, ${alpha.toFixed(3)})`, 0.9 + 0.8 * fresh);
+    const alpha = Math.min(1, 0.5 - 0.06 * i + 0.4 * fresh + 0.3 * lock);
+    strokeHorizon(ctx, horizonOrbit(mouth, i), spin, tilt, 0, tSec, `hsla(${tierTintOf(i)}, 82%, ${alpha.toFixed(3)})`, 0.8 + 0.8 * fresh);
   }
   if (charge >= WARP_MAX_CHARGE) return;
   const next = charge + 1;
@@ -352,14 +343,14 @@ export const renderWarpCharge = (ctx: CanvasRenderingContext2D, ship: Ship, beat
   const level = charge - (1 - BULB_HOLD_SHARE) * (1 - springIn(since)) + BULB_HOLD_SHARE * toNext ** 1.5;
   const mouth = bulbRadius(level) * (1 + 0.06 * lock) * mouthBreath(tSec);
   const tint = tierTintOf(charge);
-  const hue = full ? 220 : TIER_HUE[charge];
+  const glowHue = full ? 220 : TIER_HUE[charge];
 
   ctx.save();
   ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading);
   ctx.globalCompositeOperation = "lighter";
-  drawGlow(ctx, 0, 0, mouth * 2.4, hue, 0.1 + 0.035 * charge + 0.12 * lock);
-  paintInfall(ctx, mouth, charge, tSec, hue);
+  drawGlow(ctx, 0, 0, mouth * 2.4, glowHue, 0.1 + 0.035 * charge + 0.12 * lock);
+  paintInfall(ctx, mouth, charge, tSec, glowHue);
   ctx.restore();
 
   renderBakedMouth(ctx, { x: ship.pos.x, y: ship.pos.y, radius: lensScaleForMouth(mouth), seed: 0, hueShift: 0 }, 1, null, tSec * (1.6 + 0.3 * charge));
@@ -380,7 +371,7 @@ export const renderWarpCharge = (ctx: CanvasRenderingContext2D, ship: Ship, beat
 // read off the same clock as the render.
 export const tickWarpChargeSound = (game: Game): void => {
   const { ship } = game;
-  if (game.state !== "playing" || !ship.alive || !ship.warpCannonActive || !ship.warpChargeActive) {
+  if (game.state !== "playing" || !warpChargeShowing(ship)) {
     game.sound.stopWarpCharge();
     return;
   }

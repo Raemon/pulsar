@@ -18,6 +18,13 @@ import { warpDroneVoicing, type DroneVoicing } from "./sound/warpDroneVoicing";
 
 type WarpFmVoice = { osc: OscillatorNode; mod: OscillatorNode; depth: GainNode };
 
+// Glide `param` from where it is now to `to` over `sec`.
+const rampParam = (param: AudioParam, to: number, t: number, sec: number) => {
+  param.cancelScheduledValues(t);
+  param.setValueAtTime(param.value, t);
+  param.linearRampToValueAtTime(to, t + sec);
+};
+
 type ToneModule = typeof import("tone");
 let toneModulePromise: Promise<ToneModule> | null = null;
 async function loadTone(): Promise<ToneModule> {
@@ -522,10 +529,9 @@ export class Sound {
     step: number;
     voicing: DroneVoicing;
     bus: GainNode;
-    throbDepth: GainNode;
+    throb: GainNode;
     growl: BiquadFilterNode;
     sweepDepth: GainNode;
-    pedals: OscillatorNode[];
     hold: WarpFmVoice[];
     walk: WarpFmVoice;
     oscs: OscillatorNode[];
@@ -7198,7 +7204,8 @@ export class Sound {
   // Warp Cannon muzzle voice: a hole snapping open rather than a pluck. A pair
   // of detuned triangles flicks up a fourth into a C-major chord tone through a
   // lowpass that closes over the note, struck by a short glassy snap over a
-  // felt thump, so the onset is crisp and lands on the beat it was fired on. A bigger pellet sounds lower and longer, and successive shots walk
+  // felt thump, so the onset is crisp and lands on the beat it was fired on.
+  // A bigger pellet sounds lower and longer, and successive shots walk
   // the chord (warpVoiceKey) instead of repeating one note. On the beat it's
   // louder, gains a faint halo an octave up, and echoes back an eighth note
   // later. It never reaches down into the sub: that's the bomb's
@@ -7388,8 +7395,9 @@ export class Sound {
   // the muzzle voice (warpBloom), on the very key the shot fired with
   // (Bullet.warpVoiceKey), but falling a fourth into the note where the shot
   // flicked up into it: the hole closing on what it caught. A snap, a thud and
-  // a kick dropping to the note an octave down give it the weight of a hit, and it rings on through
-  // the bending flanger into the on-beat shot's eighth-note echo. All of it
+  // a kick dropping to the note an octave down give it the weight of a hit,
+  // and it rings on through the bending flanger into the on-beat shot's
+  // eighth-note echo. All of it
   // starts on the hit, and an on-beat hit is put on the beat itself
   // (warpCannon.playSwallowSound).
   private buildWarpSwallowGraph(ctx: BaseAudioContext, dest: AudioNode, t: number, key: number) {
@@ -7459,15 +7467,7 @@ export class Sound {
   }
 
   // ── Warp Cannon held charge ─────────────────────────────────────────────
-  // While the trigger is held, a dark sci-fi drone voiced from the music that's
-  // playing (warpDroneVoicing): a detuned saw pedal growling under a resonant
-  // lowpass that breathes once a bar, a held dyad of metallic FM tones, and a
-  // slow figure walking over the top one note per beat. Each tier climbs the
-  // dyad and the figure a rung up the track's palette, opens the growl and
-  // deepens the FM, so the hold winds tighter the longer it's held; a tier-up
-  // lands as a low swell of air rather than a chime. At full charge the whole
-  // drone throbs on the beat. Synthesised live: it must follow the hold.
-  private warpChargeTrack(): string {
+  private warpChargeTrack(): HaloMusicVariation | FullHaloSong {
     return this.haloFullMusic?.song ?? this.haloMusic?.variation ?? "none";
   }
 
@@ -7489,6 +7489,14 @@ export class Sound {
     return { osc, mod, depth };
   }
 
+  // While the trigger is held, a dark sci-fi drone voiced from the music that's
+  // playing (warpDroneVoicing): a detuned saw pedal growling under a resonant
+  // lowpass that breathes once a bar, a held dyad of metallic FM tones, and a
+  // slow figure walking over the top one note per beat. Each tier climbs the
+  // dyad and the figure a rung up the track's palette, opens the growl and
+  // deepens the FM, so the hold winds tighter the longer it's held; a tier-up
+  // lands as a low swell of air rather than a chime. At full charge the whole
+  // drone throbs on the beat. Synthesised live: it must follow the hold.
   startWarpCharge(tier: number, beatTime: number) {
     if (!this.enabled || this.warpChargeNode) return;
     this.ensureContext();
@@ -7500,15 +7508,9 @@ export class Sound {
     bus.gain.setValueAtTime(0.0001, t);
     bus.gain.exponentialRampToValueAtTime(0.4, t + 0.18);
     bus.connect(this.master);
-    // Full-charge throb: an amp held at 1 until the last tier sets its depth.
+    // Full-charge throb: an amp at 1, swelled on each beat once fully charged.
     const throb = ctx.createGain();
     throb.connect(bus);
-    const throbLfo = ctx.createOscillator();
-    throbLfo.frequency.value = 1 / BEAT_GRID;
-    const throbDepth = ctx.createGain();
-    throbDepth.gain.value = 0;
-    throbLfo.connect(throbDepth);
-    throbDepth.connect(throb.gain);
 
     const growl = ctx.createBiquadFilter();
     growl.type = "lowpass";
@@ -7549,56 +7551,63 @@ export class Sound {
     vib.connect(vibDepth);
     vibDepth.connect(walk.osc.detune);
 
-    const oscs = [throbLfo, sweep, ...pedals, ...[...hold, walk].flatMap((h) => [h.osc, h.mod]), vib];
+    const oscs = [sweep, ...pedals, ...[...hold, walk].flatMap((h) => [h.osc, h.mod]), vib];
     for (const o of oscs) o.start(t);
     this.warpChargeNode = {
-      tier: -1, step: -1, voicing: v, bus, throbDepth, growl, sweepDepth, pedals, hold, walk, oscs,
+      tier, step: -1, voicing: v, bus, throb, growl, sweepDepth, hold, walk, oscs,
     };
+    this.voiceWarpChargeTier(this.warpChargeNode, 0.001);
     this.setWarpChargeTier(tier, beatTime);
   }
 
-  // Per frame while held: follows the tier and walks the figure on each beat.
+  // Lean the drone into `node.tier`'s voicing over `glide` seconds.
+  private voiceWarpChargeTier(node: NonNullable<Sound["warpChargeNode"]>, glide: number) {
+    const t = this.ctx!.currentTime;
+    const { tier, voicing } = node;
+    node.hold.forEach((h, i) => {
+      rampParam(h.osc.frequency, voicing.hold[i], t, glide);
+      rampParam(h.mod.frequency, voicing.hold[i] * Math.SQRT2, t, glide);
+      rampParam(h.depth.gain, voicing.hold[i] * (0.4 + 0.35 * tier), t, 0.4);
+    });
+    rampParam(node.walk.depth.gain, voicing.walk[0] * (0.3 + 0.3 * tier), t, 0.4);
+    rampParam(node.growl.frequency, 260 + 170 * tier, t, Math.max(glide, 0.001) * 1.4);
+    rampParam(node.sweepDepth.gain, 90 + 60 * tier, t, 0.35);
+  }
+
+  // Per frame while held: follows the tier, and on each beat walks the figure
+  // and, at full charge, throbs.
   setWarpChargeTier(tier: number, beatTime: number) {
     const node = this.warpChargeNode;
     if (!this.ctx || !node) return;
     const t = this.ctx.currentTime;
-    const ramp = (param: AudioParam, to: number, sec: number) => {
-      param.cancelScheduledValues(t);
-      param.setValueAtTime(param.value, t);
-      param.linearRampToValueAtTime(to, t + sec);
-    };
     if (node.tier !== tier) {
-      const first = node.tier < 0;
       node.tier = tier;
       node.voicing = warpDroneVoicing(this.warpChargeTrack(), tier);
       // A slow portamento between tiers: the drone leans up into its new register.
-      const glide = first ? 0.001 : 0.25;
-      node.hold.forEach((h, i) => {
-        ramp(h.osc.frequency, node.voicing.hold[i], glide);
-        ramp(h.mod.frequency, node.voicing.hold[i] * Math.SQRT2, glide);
-        ramp(h.depth.gain, node.voicing.hold[i] * (0.4 + 0.35 * tier), 0.4);
-      });
-      ramp(node.walk.depth.gain, node.voicing.walk[0] * (0.3 + 0.3 * tier), 0.4);
-      const open = 260 + 170 * tier;
-      ramp(node.growl.frequency, open, first ? 0.001 : 0.35);
-      ramp(node.sweepDepth.gain, 90 + 60 * tier, 0.35);
-      ramp(node.throbDepth.gain, tier >= WARP_MAX_CHARGE ? 0.35 : 0, 0.2);
-      if (!first) this.warpTierSwell(this.ctx, node.bus, t, node.voicing.pedalHz);
+      this.voiceWarpChargeTier(node, 0.25);
+      this.warpTierSwell(this.ctx, node.bus, t, node.voicing.pedalHz);
     }
     const step = Math.floor(beatTime / BEAT_GRID);
-    if (step !== node.step) {
-      node.step = step;
-      const hz = node.voicing.walk[((step % 4) + 4) % 4];
-      ramp(node.walk.osc.frequency, hz, 0.08);
-      ramp(node.walk.mod.frequency, hz * Math.SQRT2, 0.08);
+    if (step === node.step) return;
+    const first = node.step < 0;
+    node.step = step;
+    const hz = node.voicing.walk[((step % 4) + 4) % 4];
+    const glide = first ? 0.001 : 0.08;
+    rampParam(node.walk.osc.frequency, hz, t, glide);
+    rampParam(node.walk.mod.frequency, hz * Math.SQRT2, t, glide);
+    if (tier >= WARP_MAX_CHARGE) {
+      const g = node.throb.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(1.35, t);
+      g.linearRampToValueAtTime(0.7, t + BEAT_GRID * 0.9);
     }
   }
 
   // A tier-up: a breath of dark air swelling up through a resonant band, and
-  // the pedal an octave down knocking under it.
+  // a fifth falling onto the pedal under it.
   private warpTierSwell(ctx: BaseAudioContext, dest: AudioNode, t: number, pedalHz: number) {
     this.percNoise(ctx, dest, t, { filter: "bandpass", hz: 220, endHz: 900, q: 4, peak: 0.16, attack: 0.09, decay: 0.45 });
-    this.percTone(ctx, dest, t, { hz: pedalHz, endHz: pedalHz / 2, glide: 0.3, peak: 0.12, attack: 0.01, decay: 0.5 });
+    this.percTone(ctx, dest, t, { hz: pedalHz * 1.5, endHz: pedalHz, glide: 0.3, peak: 0.1, attack: 0.01, decay: 0.5 });
   }
 
   // Safe to call repeatedly and when never started.

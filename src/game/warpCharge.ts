@@ -82,7 +82,7 @@ export const warpVoiceKey = (tier: number, beatTime: number): number => {
 };
 
 // A tap's voice key comes off its press, the edge the player timed and the
-// one its voice sounds on (warpCannon.tickWarpChargeSound).
+// one its voice sounds on (gameUpdate.voiceWarpPress).
 export const warpTapVoiceKey = (ship: Ship): number => warpVoiceKey(0, ship.warpChargeStartBeatTime);
 
 // Whether the bulb is showing a charge in place of its loaded round.

@@ -1,4 +1,5 @@
 import type { HaloMusicVariation } from "../Sound";
+import type { FullHaloSong } from "../game/haloFullMusicConfig";
 
 // The Warp Cannon's held-charge drone (Sound.startWarpCharge) is voiced from
 // whatever music is playing, so the charge sits inside the track's harmony
@@ -9,12 +10,12 @@ import type { HaloMusicVariation } from "../Sound";
 //
 // Each palette is the track's strongest pitch classes (semitones over C, as
 // measured off its stems' chroma), plus the pedal the drone growls on
-// (semitones from C2). "none" is the bare bass field, which is C major.
+// (semitones from C3). "none" is the bare bass field, which is C major.
 type DronePalette = { pedal: number; pcs: readonly number[] };
 
 const BASS_FIELD: DronePalette = { pedal: 0, pcs: [0, 2, 7, 11] };
 
-const PALETTES: Partial<Record<HaloMusicVariation | "mothlight", DronePalette>> = {
+const PALETTES: Partial<Record<HaloMusicVariation | FullHaloSong, DronePalette>> = {
   "cinematic-el": { pedal: 0, pcs: [0, 2, 4, 9] },
   "musicbox-sb": { pedal: 0, pcs: [0, 2, 4, 7] },
   "synthwave-el": { pedal: 0, pcs: [0, 2, 7, 9] },
@@ -45,13 +46,14 @@ const ladderOf = (pcs: readonly number[]): number[] => {
 // so each tier is a new, tenser register of the same harmony.
 export type DroneVoicing = { pedalHz: number; hold: [number, number]; walk: number[] };
 
-export const warpDroneVoicing = (track: string, tier: number): DroneVoicing => {
-  const palette = PALETTES[track as HaloMusicVariation] ?? BASS_FIELD;
+export const warpDroneVoicing = (track: HaloMusicVariation | FullHaloSong, tier: number): DroneVoicing => {
+  const palette = PALETTES[track] ?? BASS_FIELD;
   const ladder = ladderOf(palette.pcs);
   const at = (i: number) => hzOf(ladder[Math.min(ladder.length - 1, i)]);
   const base = 2 + 2 * tier;
   return {
-    pedalHz: hzOf(palette.pedal),
+    // An octave over C2: the sub below it is the bomb's and the bass field's.
+    pedalHz: hzOf(12 + palette.pedal),
     hold: [at(base), at(base + 2)],
     walk: [at(base + 4), at(base + 5), at(base + 6), at(base + 5)],
   };

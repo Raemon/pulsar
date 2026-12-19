@@ -54,7 +54,7 @@ import { updateInkClouds } from "./inkCloud";
 import { resetStreak, streakWindowClosed } from "./streakBurst";
 import { updateWormholes, spawnWormhole, type Dive, type Wormhole } from "./wormhole";
 import { updateSwallows, tickWarpChargeSound } from "./warpCannon";
-import { warpVoiceKey, warpReleaseWasTap, warpTapVoiceKey } from "./warpCharge";
+import { warpVoiceKey, warpReleaseWasTap, warpTapVoiceKey, warpChargeShowing } from "./warpCharge";
 import { updateWarpIns, releaseWarpedBodies } from "./warpReturn";
 import { tickWaveSkip, collapseSkipPortals } from "./waveSkip";
 import { tickPendingRhythmBonuses, flushPendingRhythmBonuses } from "./rhythmBonus";
@@ -1041,7 +1041,7 @@ const classifyNewBullets = (game: Game, firstNewIndex: number) => {
   } else {
     registerOffBeatFire(game);
   }
-  // A tap's voice already sounded on its press (tickWarpChargeSound) — unless
+  // A tap's voice already sounded on its press (voiceWarpPress) — unless
   //   the press was off the beat and the release caught it, which earns the on-beat voice now.
   if (!tap || (firedOnBeat && !tapOnBeat)) playFireVoice(game, volley, firedOnBeat);
 };
@@ -1067,10 +1067,11 @@ const warpPressOnBeat = (game: Game): boolean => isInBeatWindow(game, game.ship.
 // release, a moment after the press the player timed to the beat, and a voice
 // held for the release lands that much late; sounded on the press, it lands
 // where they played it. A hold that outlasts the tap still sounds its own
-// voice on release (playFireVoice), so the press reads as the pellet tearing open.
+// voice on release (playFireVoice), so the press reads as the pellet tearing open
+// — and one cancelled without firing (a weapon swap) leaves only that.
 const voiceWarpPress = (game: Game) => {
   const { ship } = game;
-  if (!ship.alive || !ship.warpCannonActive || !ship.warpChargeActive) return;
+  if (!warpChargeShowing(ship)) return;
   if (game.warpPressVoicedAt === ship.warpChargeStartBeatTime) return;
   game.warpPressVoicedAt = ship.warpChargeStartBeatTime;
   game.sound.play(warpPressOnBeat(game) ? "fireWarpBeat" : "fireWarp", warpTapVoiceKey(ship));
