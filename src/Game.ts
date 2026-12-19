@@ -718,8 +718,7 @@ export class Game implements HudElements {
     if (this.replayExporting) return;
     // Likewise while the title reel catches up behind its opaque veil: every
     //   millisecond not spent drawing goes to reaching the clip sooner.
-    if (reelHidesWorld(this)) return;
-    renderGame(this);
+    if (!reelHidesWorld(this)) renderGame(this);
     if (this.debugMode) this.renderDebugOverlay();
   }
 

@@ -50,8 +50,8 @@ const CLIP_TAIL_SECONDS = 1.5;
 const FADE_MS = 650;
 // Beat of plain title between clips when the next one isn't loaded yet.
 const IDLE_RETRY_MS = 1200;
-// Per-tick slice of the catch-up re-sim. Nothing but a static title is being
-//   rendered while this runs (the veil is opaque), so it can take most of a
+// Per-tick slice of the catch-up re-sim. The canvas isn't drawn while this runs
+//   (the veil is opaque), so it can take most of a
 //   60fps frame: the gap between clips is dead screen, and shortening it is
 //   worth more than headroom nobody is using. Not the whole frame, though — the
 //   title's own animations still have to run.
@@ -74,7 +74,8 @@ const SEEK_TICK_CAP_MS = 1000;
 const MAX_LOAD_FAILURES = 3;
 
 type Phase =
-  // Plain title world on screen, waiting for the next clip (or its load).
+  // Waiting for the next clip (or its load): the plain title world, or the
+  //   opening veil while the reel's first clip loads.
   | "idle"
   // Veil fading to black over whatever is on screen.
   | "blackout"
@@ -420,8 +421,9 @@ export const startTitleReel = (game: Game) => {
   };
   setClipOnScreen(false);
   snapVeilOpaque();
-  // The run-facing chrome (HUD) goes with it; releaseRunChrome hands it back if
-  //   the reel ends up with nothing to show.
+  // The run-facing chrome (HUD, first-wave hints) goes with it and stays away
+  //   until the reel stops, instead of flashing a stranger's score between
+  //   clips; releaseRunChrome hands it back if the reel ends up with nothing to show.
   document.body.classList.add("reel-active");
   hideCaption();
   loadNextClip(game);
@@ -589,15 +591,14 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
       releaseRunChrome(game);
       return;
     }
+    // A failed load before the first clip: show the plain title while the reel
+    //   retries, rather than holding the opening veil over it.
+    if (reel.failures > 0 && !reel.next && isVeilOpaque()) clearReelBackdrop();
     if (!reel.next) loadNextClip(game);
     if (now < reel.until || !reel.next) return;
     reel.clip = reel.next;
     reel.next = null;
     setReelMuted(game, reel, true);
-    // Marked once, for the whole reel: the run-facing chrome (HUD, first-wave
-    //   hints) fades out with the first blackout and stays away until the reel
-    //   stops, instead of flashing a stranger's score between clips.
-    document.body.classList.add("reel-active");
     // Already black (the reel's opening clip): no fade to wait for.
     if (isVeilOpaque()) { beginClip(game, reel); return; }
     setVeilOpaque(true);

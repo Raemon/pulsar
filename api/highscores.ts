@@ -295,8 +295,8 @@ const fetchRecentRows = async (): Promise<RowOut[]> => {
 
 // Highlight-reel pool: runs that carry a replay in the caller's format (the only
 //   one its build can re-sim) and that reached the rhythm floor, best rhythm
-//   first. The replay bytes themselves stay behind /api/replays?id=N — this is
-//   just the menu the title screen samples from.
+//   first. The replay bytes themselves stay behind /api/replays?id=N (bar the
+//   ?first=1 opener below) — this is just the menu the title screen samples from.
 const fetchReelRows = async (version: number): Promise<RowOut[]> => {
   const cached = readCache(reelRowsCache.get(version) ?? null);
   if (cached) return cached;
@@ -324,8 +324,9 @@ const fetchReelRows = async (version: number): Promise<RowOut[]> => {
 // The reel's opening clip, bytes included, so the title screen can start
 //   playing after one round trip instead of two (pool, then replay). Drawn the
 //   way the client draws (weighted by peak rhythm) so the opener isn't always
-//   the board's top run (keep in step with sampleCandidate there). Best-effort:
-//   null when the pool is empty, the bytes have gone, or the read fails, and the
+//   the board's top run (keep in step with sampleCandidate there), though the
+//   edge cache (setEdgeCache) hands the same opener to everyone for its short
+//   window, which is fine for a backdrop. Best-effort: null when the pool is empty, the bytes have gone, or the read fails, and the
 //   client falls back to fetching the replay itself.
 const fetchReelOpener = async (rows: RowOut[]): Promise<{ id: number; data: string } | null> => {
   if (rows.length === 0) return null;

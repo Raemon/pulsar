@@ -150,14 +150,27 @@ export const fetchRecentScores = async (): Promise<HighscoreRow[]> => {
 //   it), so the reel's first clip needs no second round trip.
 export type ReelPool = { rows: HighscoreRow[]; first: { id: number; data: Uint8Array } | null };
 
+// How long the server has to start answering. Only the wait for headers is
+//   bounded: the body carries a whole replay, and a slow link still delivers it.
+const REEL_POOL_HEADERS_TIMEOUT_MS = 5000;
+
 export const fetchReelCandidates = async (minCombo: number): Promise<ReelPool> => {
-  const res = await fetch(`/api/highscores?mode=reel&first=1&v=${REPLAY_FORMAT_VERSION}`, {
-    method: "GET",
-    cache: "no-store",
-    // The reel opens on a black veil, so a request that never settles would
-    //   hold the title screen dark; a timeout counts as a failed load instead.
-    signal: AbortSignal.timeout(5000),
-  });
+  // The reel opens on a black veil, so a request that never settles would hold
+  //   the title screen dark; a server that never answers counts as a failed
+  //   load instead. (AbortController + setTimeout rather than
+  //   AbortSignal.timeout, which older Safari lacks.)
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), REEL_POOL_HEADERS_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`/api/highscores?mode=reel&first=1&v=${REPLAY_FORMAT_VERSION}`, {
+      method: "GET",
+      cache: "no-store",
+      signal: abort.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
   const body = (await res.json()) as { scores: HighscoreRow[]; first?: { id: number; data: string } };
   // The server's rhythm floor is coarse and the reel's is its own; the format
@@ -166,9 +179,8 @@ export const fetchReelCandidates = async (minCombo: number): Promise<ReelPool> =
   const rows = body.scores.filter(
     (row) => row.replay_version === REPLAY_FORMAT_VERSION && row.max_combo >= minCombo,
   );
-  const first = body.first && rows.some((r) => r.id === body.first!.id)
-    ? { id: body.first.id, data: base64ToBytes(body.first.data) }
-    : null;
+  // Whether the opener is still in the filtered pool is the reel's call.
+  const first = body.first ? { id: body.first.id, data: base64ToBytes(body.first.data) } : null;
   return { rows, first };
 };
 
