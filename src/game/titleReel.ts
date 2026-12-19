@@ -47,6 +47,8 @@ const CLIP_FLOOR_SECONDS = 2.5;
 // Play on a little past the frame the streak broke, so the clip ends on the
 //   miss rather than cutting away mid-air.
 const CLIP_TAIL_SECONDS = 1.5;
+// Past this, a cached clip's soundtrack is restarted where its pictures are.
+const SOUNDTRACK_DRIFT_SECONDS = 0.25;
 // Veil crossfade, matched by the #reel-veil CSS transition.
 const FADE_MS = 650;
 // The page opens with the veil already down, so the first clip fades straight
@@ -108,6 +110,10 @@ type LoadedClip = {
   end: number;
 };
 
+// A cached clip's soundtrack. `zero` is the audio-clock time of its t=0, for
+//   catching drift: frames stall in a hidden tab, audio doesn't.
+type Soundtrack = { clip: CachedReelPlayback; stop: ((fadeSec: number) => void) | null; zero: number };
+
 type TitleReel = {
   phase: Phase;
   // Wall-clock deadline for the current timed phase (blackout/outro/idle).
@@ -133,11 +139,9 @@ type TitleReel = {
   //   re-drawing them (the sampler favours exactly these — they're the deepest
   //   runs) would stall the reel on the same handful of rows.
   unusableIds: number[];
-  // Clips play silent; the viewer's own audio setting is held here and handed
-  //   back the moment the plain title world returns (or the reel stops), so the
-  //   home screen is only ever muted while it is actually showing a clip.
+  // Set while the reel mutes the sim (catch-up, or audio not yet unlocked).
   muted: boolean;
-  soundWasEnabled: boolean;
+  soundtrack: Soundtrack | null;
   failures: number;
   // The page-load cached clip: in flight, arrived, and playing.
   cachedPending: boolean;
@@ -209,14 +213,64 @@ const clearReelBackdrop = () => {
   setClipOnScreen(false);
 };
 
-// A clip is a backdrop, not a performance: it plays silent. The viewer's own
-//   setting is restored as soon as the clip is gone, so nothing else on the
-//   title screen (the beat calibrator, a future title theme) is left muted by it.
+// The volume slider re-enables sound itself, so a mute is re-asserted if it did;
+//   unmuting restores from the slider, which may have moved while muted.
 const setReelMuted = (game: Game, reel: TitleReel, muted: boolean) => {
-  if (muted === reel.muted) return;
+  if (muted === reel.muted && !(muted && game.sound.enabled)) return;
   reel.muted = muted;
-  if (muted) reel.soundWasEnabled = game.sound.beginSeekMute();
-  else game.sound.endSeekMute(reel.soundWasEnabled);
+  if (muted) game.sound.beginSeekMute();
+  else game.sound.endSeekMute(game.sound.volume > 0);
+};
+
+// Once audio is unlocked, a clip is heard faintly, as if from the next room.
+//   A cached clip has no sim; it plays the soundtrack baked with it instead.
+const voiceClip = (game: Game, reel: TitleReel) => {
+  const audible = game.sound.canPlayWithoutGesture() && !document.hidden;
+  game.sound.setDistant(audible);
+  // A cached clip's live sound is only its renderer's hums, already in the soundtrack.
+  setReelMuted(game, reel, !audible || reel.cached !== null);
+  if (!audible) stopSoundtrack(reel);
+  else if (reel.cached?.clip.audio) keepSoundtrackInSync(game, reel, reel.cached);
+};
+
+const keepSoundtrackInSync = (game: Game, reel: TitleReel, cached: CachedReelPlayback) => {
+  if (reel.soundtrack?.stop && soundtrackDrift(game, reel.soundtrack) > SOUNDTRACK_DRIFT_SECONDS) stopSoundtrack(reel);
+  if (reel.soundtrack?.clip !== cached) startSoundtrack(game, reel, cached);
+};
+
+const soundtrackDrift = (game: Game, track: Soundtrack): number =>
+  Math.abs((game.sound.runningAudioTime() ?? 0) - track.zero - track.clip.elapsed);
+
+const startSoundtrack = (game: Game, reel: TitleReel, cached: CachedReelPlayback) => {
+  const track: Soundtrack = { clip: cached, stop: null, zero: 0 };
+  reel.soundtrack = track;
+  void game.sound.loadClipSoundtrack(cached.clip.audio!).then((buf) => {
+    if (!buf || reel.soundtrack !== track || !game.sound.canPlayWithoutGesture()) return;
+    track.zero = (game.sound.runningAudioTime() ?? 0) - cached.elapsed;
+    track.stop = game.sound.playMasteredClip(buf, cached.elapsed);
+  });
+};
+
+const stopSoundtrack = (reel: TitleReel, fadeSec = 0.1) => {
+  reel.soundtrack?.stop?.(fadeSec);
+  reel.soundtrack = null;
+};
+
+// Out with the veil's fade to black.
+const silenceClip = (game: Game, reel: TitleReel) => {
+  stopSoundtrack(reel, FADE_MS / 1000);
+  setReelMuted(game, reel, true);
+};
+
+// A hidden tab stops the reel's ticks, not its audio.
+let visibilityListening = false;
+const silenceWhenHidden = (game: Game) => {
+  if (visibilityListening) return;
+  visibilityListening = true;
+  document.addEventListener("visibilitychange", () => {
+    const reel = game.titleReel;
+    if (document.hidden && reel && (reel.phase === "playing" || reel.phase === "cached")) silenceClip(game, reel);
+  });
 };
 
 const captionPart = (cls: string): HTMLElement | null =>
@@ -452,7 +506,7 @@ export const startTitleReel = (game: Game) => {
     recentIds: [],
     unusableIds: [],
     muted: false,
-    soundWasEnabled: true,
+    soundtrack: null,
     failures: 0,
     cachedPending: false,
     cachedClip: null,
@@ -463,6 +517,8 @@ export const startTitleReel = (game: Game) => {
     stalled: false,
     generation: generationCounter,
   };
+  game.sound.resumeOnFirstGesture();
+  silenceWhenHidden(game);
   if (instant) dropVeilInstantly();
   else setVeilOpaque(true);
   setClipOnScreen(false);
@@ -590,8 +646,10 @@ const restoreTitleHud = (game: Game, reel: TitleReel) => {
 //   leaderboard every cycle.
 const returnToTitleWorld = (game: Game, reel: TitleReel) => {
   reel.opening = false;
+  stopSoundtrack(reel, FADE_MS / 1000);
   releaseCachedClip(reel);
   setReelMuted(game, reel, false);
+  game.sound.setDistant(false);
   if (game.replayPlayer) teardownReplay(game);
   resetTitleWorld(game);
   restoreTitleHud(game, reel);
@@ -667,6 +725,7 @@ const endOpening = (reel: TitleReel) => {
 };
 
 const endClip = (game: Game, reel: TitleReel) => {
+  silenceClip(game, reel);
   setVeilOpaque(true);
   setClipOnScreen(false);
   hideCaption();
@@ -769,6 +828,7 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
     const cached = reel.cached;
     if (!cached || cached.failed) { endClip(game, reel); return; }
     cached.advance(liveDt);
+    voiceClip(game, reel);
     syncCaptionCombo(game.beatCombo);
     if (!reel.next) loadNextClip(game);
     if (cached.done) endClip(game, reel);
@@ -778,6 +838,7 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
   if (reel.phase === "playing") {
     const clip = reel.clip;
     if (!clip) { endClip(game, reel); return; }
+    voiceClip(game, reel);
     const outcome = spendReplayBudget(game, liveDt, clip.end);
     syncCaptionCombo(game.beatCombo);
     // Pull the next clip's bytes while this one plays, so the gap between them

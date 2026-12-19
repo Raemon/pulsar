@@ -841,7 +841,21 @@ export class Sound {
     const analyser = this.ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.78;
-    analyser.connect(this.ctx.destination);
+    const distantFilter = this.ctx.createBiquadFilter();
+    distantFilter.type = "lowpass";
+    const far = this.distant && !this.exportRestore;
+    distantFilter.frequency.value = Sound.distantTargets(far).hz;
+    distantFilter.Q.value = 0.5;
+    const distantGain = this.ctx.createGain();
+    distantGain.gain.value = Sound.distantTargets(far).gain;
+    analyser.connect(distantFilter);
+    distantFilter.connect(distantGain);
+    distantGain.connect(this.ctx.destination);
+    this.distantFilter = distantFilter;
+    this.distantGain = distantGain;
+    this.masteredSum = this.ctx.createGain();
+    this.masteredSum.gain.value = this.volume / Sound.DEFAULT_VOLUME;
+    this.masteredSum.connect(analyser);
     this.masterAnalyser = analyser;
     this.analyserBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     this.analyserWave = new Uint8Array(new ArrayBuffer(analyser.fftSize));
@@ -970,7 +984,7 @@ export class Sound {
     }
     // Tolerant of individual failures: a missing mp3 means one voice
     // silent-misses or renders live, not a run that never starts.
-    this.bakedCacheReadyPromise = Promise.allSettled(gate).then(() => undefined);
+    this.bakedCacheReadyPromise = Promise.allSettled(gate).then(() => { this.bakedGateSettled = true; });
     this.pumpAssets();
   }
 
@@ -1273,6 +1287,20 @@ export class Sound {
   // current spectrum each frame via readSpectrum(); allocating the buffer
   // once here keeps the render loop allocation-free.
   private masterAnalyser: AnalyserNode | null = null;
+  // Home-screen "far off" stage; after the analyser so visualizers see full level.
+  private distantFilter: BiquadFilterNode | null = null;
+  private distantGain: GainNode | null = null;
+  private distant = false;
+  // Already-mastered soundtracks (cached reel clips) enter here, past the limiter.
+  private masteredSum: GainNode | null = null;
+  private static readonly NEAR_HZ = 20000;
+  private static readonly DISTANT_HZ = 900;
+  private static readonly DISTANT_GAIN = 0.3;
+  // Seconds to settle into / out of the distance (setTargetAtTime constant).
+  private static readonly DISTANT_EASE = 0.25;
+  // So reel audio never falls through to live Tone renders before the bake loads.
+  private bakedGateSettled = false;
+  private clipSoundtracks = new Map<string, Promise<AudioBuffer | null>>();
   private analyserBins: Uint8Array<ArrayBuffer> | null = null;
   private analyserWave: Uint8Array<ArrayBuffer> | null = null;
   // Set by play() while a single dispatch is in progress, so playBaked can
@@ -2359,6 +2387,72 @@ export class Sound {
     this.setEnabled(prior);
   }
 
+  // Volume, not `enabled`: a seek mute clears that too.
+  canPlayWithoutGesture(): boolean {
+    return this.volume > 0 && this.bakedGateSettled && this.ctx?.state === "running" && !this.exportRestore;
+  }
+
+  // Audio can only start inside a gesture, so take any click or key as one.
+  resumeOnFirstGesture() {
+    if (this.gestureListening) return;
+    this.gestureListening = true;
+    const resume = () => { void this.resume(); };
+    window.addEventListener("pointerdown", resume, true);
+    window.addEventListener("keydown", resume, true);
+  }
+  private gestureListening = false;
+
+  private static distantTargets(far: boolean) {
+    return far ? { hz: Sound.DISTANT_HZ, gain: Sound.DISTANT_GAIN } : { hz: Sound.NEAR_HZ, gain: 1 };
+  }
+
+  setDistant(on: boolean) {
+    if (on === this.distant) return;
+    this.distant = on;
+    if (!this.ctx || !this.distantFilter || !this.distantGain) return;
+    const t = this.ctx.currentTime;
+    const { hz, gain } = Sound.distantTargets(on);
+    for (const [param, to] of [[this.distantFilter.frequency, hz], [this.distantGain.gain, gain]] as const) {
+      param.cancelScheduledValues(t);
+      param.setTargetAtTime(to, t, Sound.DISTANT_EASE);
+    }
+  }
+
+  loadClipSoundtrack(url: string): Promise<AudioBuffer | null> {
+    let pending = this.clipSoundtracks.get(url);
+    if (!pending) {
+      pending = fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((ab) => (ab ? this.decodeAsset(ab, true) : null))
+        .catch(() => null)
+        .then((buf) => { if (!buf) this.clipSoundtracks.delete(url); return buf; });
+      this.clipSoundtracks.set(url, pending);
+    }
+    return pending;
+  }
+
+  // Enters after the limiter (already mastered); the distant stage still applies.
+  //   Returns a stop that fades it over `fadeSec`.
+  playMasteredClip(buf: AudioBuffer, offset: number): ((fadeSec: number) => void) | null {
+    if (!this.ctx || !this.masteredSum || offset >= buf.duration) return null;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(1, ctx.currentTime, Sound.CLIP_FADE_IN);
+    src.connect(gain);
+    gain.connect(this.masteredSum);
+    src.start(ctx.currentTime, Math.max(0, offset));
+    return (fadeSec) => {
+      const t = ctx.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setTargetAtTime(0, t, fadeSec / 3);
+      try { src.stop(t + fadeSec); } catch { /* already stopped */ }
+    };
+  }
+  private static readonly CLIP_FADE_IN = 0.1;
+
   // ── Export capture ─────────────────────────────────────────────────────
   // Third state alongside enabled/disabled: voices compute and schedule
   //   normally, but this.ctx is a CaptureAudioContext (audioCapture.ts) whose
@@ -2372,6 +2466,9 @@ export class Sound {
     liveSum: GainNode | null;
     bakedSum: GainNode | null;
     masterAnalyser: AnalyserNode | null;
+    distantFilter: BiquadFilterNode | null;
+    distantGain: GainNode | null;
+    masteredSum: GainNode | null;
     analyserBins: Uint8Array<ArrayBuffer> | null;
     analyserWave: Uint8Array<ArrayBuffer> | null;
     chBasePulseLive: GainNode | null;
@@ -2490,6 +2587,9 @@ export class Sound {
       liveSum: this.liveSum,
       bakedSum: this.bakedSum,
       masterAnalyser: this.masterAnalyser,
+      distantFilter: this.distantFilter,
+      distantGain: this.distantGain,
+      masteredSum: this.masteredSum,
       analyserBins: this.analyserBins,
       analyserWave: this.analyserWave,
       chBasePulseLive: this.chBasePulseLive,
@@ -2526,6 +2626,9 @@ export class Sound {
     this.liveSum = saved.liveSum;
     this.bakedSum = saved.bakedSum;
     this.masterAnalyser = saved.masterAnalyser;
+    this.distantFilter = saved.distantFilter;
+    this.distantGain = saved.distantGain;
+    this.masteredSum = saved.masteredSum;
     this.analyserBins = saved.analyserBins;
     this.analyserWave = saved.analyserWave;
     this.chBasePulseLive = saved.chBasePulseLive;
@@ -2592,6 +2695,7 @@ export class Sound {
     this.volume = Math.max(0, Math.min(2, v));
     if (this.liveSum)  this.liveSum.gain.value  = Sound.MASTER_BASE_GAIN * this.volume * this.pauseFadeFactor;
     if (this.bakedSum) this.bakedSum.gain.value = Sound.BAKED_BASE_GAIN  * this.volume * this.pauseFadeFactor;
+    if (this.masteredSum) this.masteredSum.gain.value = this.volume / Sound.DEFAULT_VOLUME;
     this.setEnabled(this.volume > 0);
   }
 

@@ -202,7 +202,7 @@ const startGameWithIntro = (game: Game, kind: "fullHints" | "shortHint") => {
 export const openBeatCalibrator = (game: Game) => {
   if (game.calibrating || game.calibrationIntro) return;
   // The calibrator is the one thing on the title screen that has to be heard,
-  //   and the reel plays muted — stop it rather than tap along to silence.
+  //   and the reel's clip would play under it, so stop the reel.
   stopTitleReel(game);
   game.calibrating = true;
   game.sound.resume();
@@ -362,10 +362,10 @@ export const startGame = (game: Game, overrides?: {
   //   use the recorder's offset, not the viewer's persisted one.
   beatOffset: number;
 }) => {
-  // A title-reel clip plays silent behind the home screen, and rebuilds the
-  //   world every clip — warming the audio for it would pull the whole music
-  //   pool over the wire for a backdrop nobody can hear.
-  if (game.titleReel === null) {
+  // A title-reel clip rebuilds the world every clip, and is only heard once
+  //   the viewer has unlocked audio — until then, warming the audio for it
+  //   would pull the whole music pool over the wire for a backdrop nobody hears.
+  if (game.titleReel === null || game.sound.canPlayWithoutGesture()) {
     game.sound.resume();
     game.sound.preloadPilotLog(6);
     game.sound.preloadPilotLog(12);

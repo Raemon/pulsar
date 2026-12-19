@@ -1,19 +1,21 @@
 // Builds the home screen's cached reel clips (public/reel-cache/N.json): the
 //   first 20 seconds of the longest rhythm chain of each of the top runs, as
 //   recorded render state that src/game/cachedReel.ts plays without a re-sim.
+//   Each clip's soundtrack goes beside it (N.mp3), rendered offline from the
+//   same re-sim, for the title screen to play faintly under the clip.
 //
 // A replay only re-sims faithfully on the build that recorded it, so each run
 //   is captured on its own commit: a temporary git worktree, its own Vite dev
 //   server, and headless Chromium driving scripts/reel-cache/captureInPage.js.
 //   Replays come from the production API.
 //
-// Usage: node scripts/reel-cache/build.mjs
+// Usage: node scripts/reel-cache/build.mjs   (needs ffmpeg on PATH)
 //
 // To change the runs, edit RUNS. Each commit must re-sim its run without a
 //   checkpoint divergence before the end of the clip — check with the
 //   "firstDiv" this prints, which must be null or past startFrame + clip.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,15 +31,20 @@ const SECONDS = 20;
 //   otherwise double the file for frames a 60Hz display never shows.
 const OUTPUT_FPS = 60;
 const PORT = 5297;
+// Audio capture opens this many recorded frames before the clip, so drones and
+//   loops already running at its first frame are sounding there too.
+const AUDIO_PREROLL_FRAMES = 300;
+// The soundtrack runs this far past the clip's last frame, fading out, to
+//   cover the veil's fade to black.
+const AUDIO_TAIL_SECONDS = 1;
 
-// The top five runs by peak rhythm whose replays re-sim faithfully, each with
+// The top runs by peak rhythm whose replays re-sim faithfully, each with
 //   the commit that recorded it (found by trying every commit at that run's
 //   replay format version).
 const RUNS = [
   { id: 596, commit: "e21bce7" },
   { id: 556, commit: "1236913" },
   { id: 538, commit: "020c22b" },
-  { id: 617, commit: "6e71e63^" },
   { id: 613, commit: "6e71e63^" },
 ];
 
@@ -119,6 +126,27 @@ const downsample = (frames) => {
   return out;
 };
 
+const writeSoundtrackMp3 = (cap, dir, index) => {
+  const wav = join(dir, "clip.wav");
+  writeFileSync(wav, Buffer.from(cap.audio, "base64"));
+  execFileSync("ffmpeg", [
+    "-y", "-loglevel", "error", "-ss", String(cap.audioStart), "-t", String(cap.audioSeconds + AUDIO_TAIL_SECONDS), "-i", wav,
+    // Mono and modest: it is only ever heard low-passed and far off.
+    "-af", `afade=t=out:st=${cap.audioSeconds}:d=${AUDIO_TAIL_SECONDS}`, "-ac", "1", "-b:a", "64k",
+    join(ROOT, `public/reel-cache/${index}.mp3`),
+  ]);
+  rmSync(wav);
+};
+
+// index.html picks a clip by number; keep its count and the files matching RUNS.
+const syncClipCount = () => {
+  const html = join(ROOT, "index.html");
+  writeFileSync(html, readFileSync(html, "utf8").replace(/var CLIPS = \d+;/, `var CLIPS = ${RUNS.length};`));
+  for (const f of readdirSync(join(ROOT, "public/reel-cache"))) {
+    if (Number(f.split(".")[0]) >= RUNS.length) rmSync(join(ROOT, "public/reel-cache", f));
+  }
+};
+
 const names = new Map();
 const pilotName = async (id, version) => {
   if (!names.has(version)) {
@@ -142,7 +170,7 @@ for (const [index, run] of RUNS.entries()) {
     const chain = await findChain(page, run.id);
     // A second before the chain's first sampled hit, so it opens at rhythm 0.
     const startFrame = Math.max(0, chain.startFrame - 60);
-    const cap = await page.evaluate(([src, args]) => (0, eval)(`(${src})`)(args), [captureSrc, { id: run.id, startFrame, seconds: SECONDS, skipRoots: SKIP_ROOTS }]);
+    const cap = await page.evaluate(([src, args]) => (0, eval)(`(${src})`)(args), [captureSrc, { id: run.id, startFrame, seconds: SECONDS, skipRoots: SKIP_ROOTS, prerollFrames: AUDIO_PREROLL_FRAMES }]);
     const firstDiv = await firstDivergence(page);
     const version = Number(execFileSync("git", ["show", `${run.commit}:src/game/replayFormat.ts`], { cwd: ROOT }).toString().match(/REPLAY_FORMAT_VERSION = (\d+)/)[1]);
     const doc = {
@@ -153,8 +181,10 @@ for (const [index, run] of RUNS.entries()) {
       nodes: cap.nodes,
       combos: cap.combos,
       frames: downsample(cap.frames),
+      audio: `/reel-cache/${index}.mp3`,
     };
     writeFileSync(join(ROOT, `public/reel-cache/${index}.json`), JSON.stringify(doc));
+    writeSoundtrackMp3(cap, dir, index);
     console.log(JSON.stringify({ index, id: run.id, commit: run.commit, startFrame, peak: chain.peak, recordedFrames: cap.frames.length, frames: doc.frames.length, firstDiv, rhythm: [cap.combos[0], cap.combos.at(-1)] }));
     await browser.close();
   } finally {
@@ -162,3 +192,4 @@ for (const [index, run] of RUNS.entries()) {
     execFileSync("git", ["worktree", "remove", "--force", dir], { cwd: ROOT, stdio: "ignore" });
   }
 }
+syncClipCount();

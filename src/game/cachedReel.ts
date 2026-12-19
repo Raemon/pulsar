@@ -30,6 +30,8 @@ export type CachedReelClip = {
   nodes: Record<string, string>;
   combos: number[];
   frames: CachedReelFrame[];
+  // The clip's soundtrack (an mp3 beside the json), its t=0 at frames[0].
+  audio?: string;
 };
 
 type Encoded =
@@ -108,6 +110,7 @@ export class CachedReelPlayback {
   private readonly trailOwners = new Map<object, { x: number; y: number }>();
   private cursor = 0;
   private carry = 0;
+  private played = 0;
   failed = false;
 
   constructor(game: Game, clip: CachedReelClip) {
@@ -130,6 +133,11 @@ export class CachedReelPlayback {
     this.cursor = 1;
   }
 
+  // Recorded seconds played so far: where the soundtrack is, if it starts late.
+  get elapsed(): number {
+    return this.played + this.carry;
+  }
+
   get done(): boolean {
     return this.cursor >= this.clip.frames.length;
   }
@@ -140,6 +148,7 @@ export class CachedReelPlayback {
     while (!this.done && this.carry >= this.clip.frames[this.cursor].t) {
       const frame = this.clip.frames[this.cursor++];
       this.carry -= frame.t;
+      this.played += frame.t;
       this.applyFrame(frame);
     }
   }
