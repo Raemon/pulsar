@@ -6,6 +6,7 @@ import {
   OFF_BEAT_TRAIL_ALPHA, OFF_BEAT_CORE_FILL, TRAIL_RADIUS_MUL,
 } from "../Bullet";
 import { firesSpecialRound, type Pylon } from "./shipMagazine";
+import { warpChargeShowing } from "../game/warpCharge";
 
 // Ship-local, +x = heading. Sits between hull and halo so the hitbox doesn't widen.
 const PYLON_X = -2.5;
@@ -126,7 +127,9 @@ const paintPylon = (
 };
 
 // The bomb's and the Warp Cannon's one round sits on the centreline, in the hull's belly.
+// While the Warp Cannon charges, the bulb is the charge instead (warpCannon.renderWarpCharge).
 const paintSpecialRound = (ctx: CanvasRenderingContext2D, ship: Ship, invuln: number, beatPulse: number) => {
+  if (warpChargeShowing(ship)) return;
   ctx.save();
   ctx.rotate(ship.heading);
   paintPylon(ctx, ship.specialPylon, invuln, beatPulse, ship.warpCannonActive ? WARP_ROUND : BOMB_ROUND);

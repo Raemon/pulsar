@@ -13,7 +13,10 @@ import { HALO_MUSIC_POOL, HAUNTING_MUSIC_POOL, BOSS_MUSIC_VARIATIONS } from "./g
 import { SOUND_LOAD_SCHEDULE, STREAK_SHIMMER_POOL_SIZE, FIRST_DOT_HUM_POOL_SIZE } from "./game/soundSchedule";
 import type { CaptureAudioContext } from "./game/audioCapture";
 import { BEAT_GRID } from "./game/rhythmConstants";
-import { WARP_VOICE_KEYS, WARP_CHORD_TONES, WARP_MAX_CHARGE, warpTierSpanBeats } from "./game/warpCharge";
+import { WARP_VOICE_KEYS, WARP_CHORD_TONES, WARP_MAX_CHARGE } from "./game/warpCharge";
+import { warpDroneVoicing, type DroneVoicing } from "./sound/warpDroneVoicing";
+
+type WarpFmVoice = { osc: OscillatorNode; mod: OscillatorNode; depth: GainNode };
 
 type ToneModule = typeof import("tone");
 let toneModulePromise: Promise<ToneModule> | null = null;
@@ -515,13 +518,16 @@ export class Sound {
   // The Warp Cannon's held-charge chord (startWarpCharge), synthesised live.
   warpChargeNode: {
     tier: number;
+    // The beat the walking figure last stepped on.
+    step: number;
+    voicing: DroneVoicing;
     bus: GainNode;
-    tone: BiquadFilterNode;
-    voices: OscillatorNode[];
-    sub: OscillatorNode;
-    subGain: GainNode;
-    shimmer: OscillatorNode;
-    shimmerGain: GainNode;
+    throbDepth: GainNode;
+    growl: BiquadFilterNode;
+    sweepDepth: GainNode;
+    pedals: OscillatorNode[];
+    hold: WarpFmVoice[];
+    walk: WarpFmVoice;
     oscs: OscillatorNode[];
   } | null = null;
   // Side engines (Z/X) — third engine voice; pitch sits between forward thrust
@@ -7163,19 +7169,21 @@ export class Sound {
   }
 
   // The Warp Cannon's one timbre, shared by the shot and the swallow it makes:
-  // a pair of detuned triangles gliding from `fromHz` into `hz` over 35 ms,
-  // with a soft fifth, through a lowpass that blooms open and closes again.
+  // a pair of detuned triangles flicking from `fromHz` into `hz` in 12 ms,
+  // with a soft fifth, through a lowpass that starts wide open and closes
+  // over the note. Bright at the very front, so the ear places it on the
+  // instant it starts: a filter that opens after the onset smears the
+  // attack and makes the note read late.
   private warpBloom(ctx: BaseAudioContext, dest: AudioNode, t: number, hz: number, p: { fromHz: number; len: number; peak: number }) {
     const bloom = ctx.createBiquadFilter();
     bloom.type = "lowpass";
     bloom.Q.value = 1.2;
-    bloom.frequency.setValueAtTime(500, t);
-    bloom.frequency.exponentialRampToValueAtTime(2200, t + 0.05);
+    bloom.frequency.setValueAtTime(2600, t);
     bloom.frequency.exponentialRampToValueAtTime(600, t + p.len);
     bloom.connect(dest);
     for (const cents of [-7, 7]) {
       const body = this.percTone(ctx, bloom, t, {
-        type: "triangle", hz: p.fromHz, endHz: hz, glide: 0.035, peak: p.peak, attack: 0.004, decay: p.len,
+        type: "triangle", hz: p.fromHz, endHz: hz, glide: 0.012, peak: p.peak, attack: 0.002, decay: p.len,
       });
       body.detune.value = cents;
     }
@@ -7187,11 +7195,10 @@ export class Sound {
     return this.lowpassEcho(ctx, dest, { sec: BEAT_GRID / 2, cutoff: 1200, feedback: 0.3, send: 0.3 });
   }
 
-  // Warp Cannon muzzle voice: a hole blooming open rather than a pluck. A pair
-  // of detuned triangles scoops up a fourth into a C-major chord tone through a
-  // lowpass that opens and closes again, over a soft felt onset with no high
-  // tick. The scoop is over in 35 ms, so the note still lands where the shot
-  // does. A bigger pellet sounds lower and longer, and successive shots walk
+  // Warp Cannon muzzle voice: a hole snapping open rather than a pluck. A pair
+  // of detuned triangles flicks up a fourth into a C-major chord tone through a
+  // lowpass that closes over the note, struck by a short glassy snap over a
+  // felt thump, so the onset is crisp and lands on the beat it was fired on. A bigger pellet sounds lower and longer, and successive shots walk
   // the chord (warpVoiceKey) instead of repeating one note. On the beat it's
   // louder, gains a faint halo an octave up, and echoes back an eighth note
   // later. It never reaches down into the sub: that's the bomb's
@@ -7206,6 +7213,13 @@ export class Sound {
     this.warpBloom(ctx, bus, t, hz, { fromHz: hz * 0.75, len, peak: 0.13 });
     if (onBeat) this.percTone(ctx, bus, t, { hz: hz * 2, peak: 0.035, attack: 0.03, decay: len * 1.3 });
     this.percNoise(ctx, bus, t, { filter: "lowpass", hz: 900, q: 0.7, peak: 0.08, attack: 0.001, decay: 0.03 });
+    this.warpSnap(ctx, bus, t, 0.06);
+  }
+
+  // The crack of space tearing at the very onset of a warp voice: a few
+  // milliseconds of glassy band-passed noise that pins where the note starts.
+  private warpSnap(ctx: BaseAudioContext, dest: AudioNode, t: number, peak: number) {
+    this.percNoise(ctx, dest, t, { filter: "bandpass", hz: 3200, endHz: 1600, q: 1.4, peak, attack: 0.0005, decay: 0.014 });
   }
 
   // Deeper "thump" pluck for rhythm shots — same musical-pluck shape as
@@ -7373,8 +7387,8 @@ export class Sound {
   // Warp Cannon swallow: the shot's own note coming back. The same bloom as
   // the muzzle voice (warpBloom), on the very key the shot fired with
   // (Bullet.warpVoiceKey), but falling a fourth into the note where the shot
-  // scooped up into it: the hole closing on what it caught. A thud and the
-  // note an octave down give it the weight of a hit, and it rings on through
+  // flicked up into it: the hole closing on what it caught. A snap, a thud and
+  // a kick dropping to the note an octave down give it the weight of a hit, and it rings on through
   // the bending flanger into the on-beat shot's eighth-note echo. All of it
   // starts on the hit, and an on-beat hit is put on the beat itself
   // (warpCannon.playSwallowSound).
@@ -7386,8 +7400,9 @@ export class Sound {
     bus.connect(dest);
     const bent = this.spaceBendingFlanger(ctx, bus, this.warpEcho(ctx, bus), t, len);
     this.warpBloom(ctx, bent, t, hz, { fromHz: hz * (4 / 3), len, peak: 0.12 });
-    this.percTone(ctx, bus, t, { hz: hz / 2, peak: 0.18, attack: 0.003, decay: len * 0.6 });
-    this.percNoise(ctx, bus, t, { filter: "lowpass", hz: 600, endHz: 150, peak: 0.18, attack: 0.001, decay: 0.05 });
+    this.percTone(ctx, bus, t, { hz: hz, endHz: hz / 2, glide: 0.04, peak: 0.2, attack: 0.001, decay: len * 0.6 });
+    this.percNoise(ctx, bus, t, { filter: "lowpass", hz: 900, endHz: 150, peak: 0.18, attack: 0.0005, decay: 0.05 });
+    this.warpSnap(ctx, bus, t, 0.08);
   }
 
   // ── On-beat kill layers: each weapon's colour over the taiko ──────────────
@@ -7444,106 +7459,146 @@ export class Sound {
   }
 
   // ── Warp Cannon held charge ─────────────────────────────────────────────
-  // While the trigger is held, the chord the shot will land in: the tier's
-  // three chord tones (the same rungs warpNote picks the release from), so
-  // whichever tone the release plays it lands inside a chord already sounding.
-  // Each tier-up voice-leads every tone down a rung, so the pad sinks an
-  // inversion as the pellet grows, a sub fills in under it, and an
-  // eighth-note shimmer an octave over the top quickens. Across each tier's span
-  // the lowpass eases open toward the next tier, so the build leans into its tier-up.
-  // Synthesised live: it's a handful of oscillators and must follow the hold.
-  private static warpChord(tier: number): number[] {
-    const lowest = Sound.WARP_LOWEST[Math.max(0, Math.min(Sound.WARP_LOWEST.length - 1, tier))];
-    return [0, 1, 2].map((i) => Sound.WARP_LADDER[lowest + i]);
+  // While the trigger is held, a dark sci-fi drone voiced from the music that's
+  // playing (warpDroneVoicing): a detuned saw pedal growling under a resonant
+  // lowpass that breathes once a bar, a held dyad of metallic FM tones, and a
+  // slow figure walking over the top one note per beat. Each tier climbs the
+  // dyad and the figure a rung up the track's palette, opens the growl and
+  // deepens the FM, so the hold winds tighter the longer it's held; a tier-up
+  // lands as a low swell of air rather than a chime. At full charge the whole
+  // drone throbs on the beat. Synthesised live: it must follow the hold.
+  private warpChargeTrack(): string {
+    return this.haloFullMusic?.song ?? this.haloMusic?.variation ?? "none";
   }
 
-  startWarpCharge(tier: number) {
+  // A sine carrier phase-modulated by an inharmonic partner (×√2): a clean
+  // tone with a cold metallic edge whose brightness is the mod depth.
+  private warpFmVoice(ctx: BaseAudioContext, dest: AudioNode, hz: number, gain: number) {
+    const osc = ctx.createOscillator();
+    osc.frequency.value = hz;
+    const mod = ctx.createOscillator();
+    mod.frequency.value = hz * Math.SQRT2;
+    const depth = ctx.createGain();
+    depth.gain.value = 0;
+    mod.connect(depth);
+    depth.connect(osc.frequency);
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    osc.connect(g);
+    g.connect(dest);
+    return { osc, mod, depth };
+  }
+
+  startWarpCharge(tier: number, beatTime: number) {
     if (!this.enabled || this.warpChargeNode) return;
     this.ensureContext();
     if (!this.ctx || !this.master) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
+    const v = warpDroneVoicing(this.warpChargeTrack(), tier);
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(0.0001, t);
-    bus.gain.exponentialRampToValueAtTime(0.38, t + 0.12);
+    bus.gain.exponentialRampToValueAtTime(0.4, t + 0.18);
     bus.connect(this.master);
-    const tone = ctx.createBiquadFilter();
-    tone.type = "lowpass";
-    tone.Q.value = 2;
-    tone.connect(bus);
-    const oscs: OscillatorNode[] = [];
-    const voices: OscillatorNode[] = [];
-    for (const hz of Sound.warpChord(tier)) {
-      for (const cents of [-8, 8]) {
-        const osc = ctx.createOscillator();
-        osc.type = "triangle";
-        osc.frequency.value = hz;
-        osc.detune.value = cents;
-        const g = ctx.createGain();
-        g.gain.value = 0.05;
-        osc.connect(g);
-        g.connect(tone);
-        voices.push(osc);
-        oscs.push(osc);
-      }
+    // Full-charge throb: an amp held at 1 until the last tier sets its depth.
+    const throb = ctx.createGain();
+    throb.connect(bus);
+    const throbLfo = ctx.createOscillator();
+    throbLfo.frequency.value = 1 / BEAT_GRID;
+    const throbDepth = ctx.createGain();
+    throbDepth.gain.value = 0;
+    throbLfo.connect(throbDepth);
+    throbDepth.connect(throb.gain);
+
+    const growl = ctx.createBiquadFilter();
+    growl.type = "lowpass";
+    growl.Q.value = 6;
+    growl.frequency.value = 260;
+    growl.connect(throb);
+    // One slow sweep of the growl's filter a bar.
+    const sweep = ctx.createOscillator();
+    sweep.frequency.value = 1 / (4 * BEAT_GRID);
+    const sweepDepth = ctx.createGain();
+    sweepDepth.gain.value = 90;
+    sweep.connect(sweepDepth);
+    sweepDepth.connect(growl.frequency);
+    const pedals: OscillatorNode[] = [];
+    for (const [ratio, cents, peak] of [[1, -7, 0.06], [1, 7, 0.06], [1.5, 0, 0.025]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.value = v.pedalHz * ratio;
+      osc.detune.value = cents;
+      const g = ctx.createGain();
+      g.gain.value = peak;
+      osc.connect(g);
+      g.connect(growl);
+      pedals.push(osc);
     }
-    const sub = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    subGain.gain.value = 0.0001;
-    sub.connect(subGain);
-    subGain.connect(bus);
-    oscs.push(sub);
-    const shimmer = ctx.createOscillator();
-    const shimmerGain = ctx.createGain();
-    shimmerGain.gain.value = 0;
-    const trem = ctx.createOscillator();
-    trem.frequency.value = 2 / BEAT_GRID;
-    const tremDepth = ctx.createGain();
-    tremDepth.gain.value = 0.5;
-    trem.connect(tremDepth);
-    const shimmerAmp = ctx.createGain();
-    shimmerAmp.gain.value = 0.5;
-    tremDepth.connect(shimmerAmp.gain);
-    shimmer.connect(shimmerAmp);
-    shimmerAmp.connect(shimmerGain);
-    shimmerGain.connect(bus);
-    oscs.push(shimmer, trem);
+
+    const glass = ctx.createBiquadFilter();
+    glass.type = "lowpass";
+    glass.frequency.value = 2400;
+    glass.connect(throb);
+    const hold = v.hold.map((hz) => this.warpFmVoice(ctx, glass, hz, 0.03));
+    const walk = this.warpFmVoice(ctx, glass, v.walk[0], 0.022);
+    // A slow vibrato on the walking figure, so it hangs in the air like a theremin.
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 4.2;
+    const vibDepth = ctx.createGain();
+    vibDepth.gain.value = 6;
+    vib.connect(vibDepth);
+    vibDepth.connect(walk.osc.detune);
+
+    const oscs = [throbLfo, sweep, ...pedals, ...[...hold, walk].flatMap((h) => [h.osc, h.mod]), vib];
     for (const o of oscs) o.start(t);
-    this.warpChargeNode = { tier: -1, bus, tone, voices, sub, subGain, shimmer, shimmerGain, oscs };
-    this.setWarpChargeTier(tier);
+    this.warpChargeNode = {
+      tier: -1, step: -1, voicing: v, bus, throbDepth, growl, sweepDepth, pedals, hold, walk, oscs,
+    };
+    this.setWarpChargeTier(tier, beatTime);
   }
 
-  setWarpChargeTier(tier: number) {
+  // Per frame while held: follows the tier and walks the figure on each beat.
+  setWarpChargeTier(tier: number, beatTime: number) {
     const node = this.warpChargeNode;
-    if (!this.ctx || !node || node.tier === tier) return;
-    const first = node.tier < 0;
-    node.tier = tier;
+    if (!this.ctx || !node) return;
     const t = this.ctx.currentTime;
-    const glide = first ? 0 : 0.07;
-    const chord = Sound.warpChord(tier);
-    node.voices.forEach((osc, i) => {
-      osc.frequency.cancelScheduledValues(t);
-      osc.frequency.setValueAtTime(osc.frequency.value, t);
-      osc.frequency.exponentialRampToValueAtTime(chord[Math.floor(i / 2)], t + glide + 0.001);
-    });
     const ramp = (param: AudioParam, to: number, sec: number) => {
       param.cancelScheduledValues(t);
-      param.setValueAtTime(Math.max(0.0001, param.value), t);
-      param.exponentialRampToValueAtTime(Math.max(0.0001, to), t + sec);
+      param.setValueAtTime(param.value, t);
+      param.linearRampToValueAtTime(to, t + sec);
     };
-    node.sub.frequency.setValueAtTime(chord[0] / 2, t);
-    ramp(node.subGain.gain, 0.022 * tier, 0.3);
-    node.shimmer.frequency.setValueAtTime(chord[2] * 2, t);
-    ramp(node.shimmerGain.gain, 0.005 + 0.005 * tier, 0.3);
-    // The filter lifts a little on the tier-up, then settles and climbs back
-    // toward the next tier's brightness across the tier's span.
-    const open = 700 + 300 * tier;
-    const tf = node.tone.frequency;
-    tf.cancelScheduledValues(t);
-    tf.setValueAtTime(first ? open * 0.6 : open * 1.4, t);
-    tf.exponentialRampToValueAtTime(open * 0.85, t + 0.2);
-    if (tier < WARP_MAX_CHARGE) tf.exponentialRampToValueAtTime(open * 1.3, t + warpTierSpanBeats(tier) * BEAT_GRID);
-    if (!first) this.warpBloom(this.ctx, node.bus, t, chord[2] * 2, { fromHz: chord[2] * 1.5, len: 0.3, peak: 0.025 });
+    if (node.tier !== tier) {
+      const first = node.tier < 0;
+      node.tier = tier;
+      node.voicing = warpDroneVoicing(this.warpChargeTrack(), tier);
+      // A slow portamento between tiers: the drone leans up into its new register.
+      const glide = first ? 0.001 : 0.25;
+      node.hold.forEach((h, i) => {
+        ramp(h.osc.frequency, node.voicing.hold[i], glide);
+        ramp(h.mod.frequency, node.voicing.hold[i] * Math.SQRT2, glide);
+        ramp(h.depth.gain, node.voicing.hold[i] * (0.4 + 0.35 * tier), 0.4);
+      });
+      ramp(node.walk.depth.gain, node.voicing.walk[0] * (0.3 + 0.3 * tier), 0.4);
+      const open = 260 + 170 * tier;
+      ramp(node.growl.frequency, open, first ? 0.001 : 0.35);
+      ramp(node.sweepDepth.gain, 90 + 60 * tier, 0.35);
+      ramp(node.throbDepth.gain, tier >= WARP_MAX_CHARGE ? 0.35 : 0, 0.2);
+      if (!first) this.warpTierSwell(this.ctx, node.bus, t, node.voicing.pedalHz);
+    }
+    const step = Math.floor(beatTime / BEAT_GRID);
+    if (step !== node.step) {
+      node.step = step;
+      const hz = node.voicing.walk[((step % 4) + 4) % 4];
+      ramp(node.walk.osc.frequency, hz, 0.08);
+      ramp(node.walk.mod.frequency, hz * Math.SQRT2, 0.08);
+    }
+  }
+
+  // A tier-up: a breath of dark air swelling up through a resonant band, and
+  // the pedal an octave down knocking under it.
+  private warpTierSwell(ctx: BaseAudioContext, dest: AudioNode, t: number, pedalHz: number) {
+    this.percNoise(ctx, dest, t, { filter: "bandpass", hz: 220, endHz: 900, q: 4, peak: 0.16, attack: 0.09, decay: 0.45 });
+    this.percTone(ctx, dest, t, { hz: pedalHz, endHz: pedalHz / 2, glide: 0.3, peak: 0.12, attack: 0.01, decay: 0.5 });
   }
 
   // Safe to call repeatedly and when never started.

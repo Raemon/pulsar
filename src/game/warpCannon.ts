@@ -4,12 +4,11 @@ import type { Ship } from "../Ship";
 import type { Asteroid, AsteroidKind, AsteroidSize } from "../Asteroid";
 import type { Alien } from "../Alien";
 import { COMET_HALO_REACH, type Comet } from "../Comet";
-import { TAU, fromAngle } from "../vec";
+import { TAU } from "../vec";
 import { drawGlow } from "../glow";
 import { ENTITY_CONFIG } from "./entityConfig";
-import { muzzleOf } from "../ship/shipWeapons";
 import {
-  WARP_MAX_CHARGE, WARP_SIZE_LADDER, warpChargeAt, warpChargeToNext, warpPelletRadius, warpSecondsSinceTierUp, warpVoiceKey, warpWavesAway,
+  WARP_MAX_CHARGE, WARP_SIZE_LADDER, warpChargeAt, warpChargeShowing, warpChargeToNext, warpSecondsSinceTierUp, warpVoiceKey, warpWavesAway,
 } from "./warpCharge";
 import { BEAT_GRID } from "./rhythmConstants";
 import { enqueueBeatCue } from "./beatCues";
@@ -215,151 +214,180 @@ export const renderWarpShots = (ctx: CanvasRenderingContext2D, bullets: Readonly
 };
 
 // ── The charge ────────────────────────────────────────────────────────────────
-// The pellet forming on the nose while the trigger is held: the mouth it will
-// fire at the tier charged so far, swelling toward the next across each beat
-// and kicking out to its new size as a tier ticks in. Around it: starlight
-// spiralling into it (faster and denser each tier), one tilted orbit ring per
-// tier banked, an arc that fills toward the next tier's size, and a shockwave
-// off every tier-up. A full charge goes white-hot and throbs on the beat.
-// Reads the sim's perceived beat clock, the same one the release is judged on.
-const CHARGE_POP_SEC = 0.22;
-const CHARGE_MOTES = 10;
+// The pellet forming in the ship's bulb (the Warp Cannon round on its belly)
+// while the trigger is held: a dark mouth that swells smoothly the whole time
+// it's held, and around it one tilted horizon per tier banked, each precessing
+// at its own rate so they cross and lens each other like nested warps. Count
+// the bright horizons and you know the shot. The next tier's horizon is already
+// forming: a faint, wobbling ring that condenses in from outside as the tier
+// nears and snaps bright onto its orbit as it ticks in, the mouth springing the
+// last of its step open with it and throwing off a split ripple like the
+// shot's wake. Starlight spirals in throughout. At full charge the horizons
+// stop wandering and fall into line on every beat, one white limb throbbing
+// in time: release. Kept small — the growth flattens tier on tier, so a full
+// charge never dwarfs the hull. Reads the sim's perceived beat clock, the same
+// one the release is judged on.
+const CHARGE_MOTES = 7;
 const CHARGE_PULL_SEC = 0.55;
+// Mouth radius: from a bulb-sized pinhole, flattening toward its ceiling.
+const BULB_R0 = 2.6;
+const BULB_RMAX = 8;
+// The share of each tier's step the mouth grows across the hold; the rest springs in at the tier-up.
+const BULB_HOLD_SHARE = 0.8;
+// Each tier's horizon colour, cooling from the off-beat cyan to violet, then white-hot.
+const TIER_HUE = [185, 212, 250, 0];
+const RIPPLE_SEC = 0.3;
 
-const mouthPop = (since: number): number => {
-  if (since >= CHARGE_POP_SEC) return 0;
-  const k = since / CHARGE_POP_SEC;
-  return Math.sin(k * Math.PI) * (1 - k);
-};
+const bulbRadius = (x: number): number => BULB_R0 + (BULB_RMAX - BULB_R0) * (1 - Math.exp(-0.6 * Math.max(-0.4, x)));
+
+// 0→1 with an overshoot that rings out: the snap of a step landing.
+const springIn = (sec: number): number => 1 - Math.exp(-11 * sec) * Math.cos(16 * sec);
+
+const tierTintOf = (tier: number): string => (tier >= WARP_MAX_CHARGE ? "0, 0%" : `${TIER_HUE[tier]}, 90%`);
 
 // Motes falling into the mouth along a tightening spiral. A mote's fall runs
 // k 0→1 from `reach` down to the lip, winding in faster as it nears.
-const paintInfall = (
-  ctx: CanvasRenderingContext2D, x: number, y: number, mouth: number, charge: number, tSec: number, hue: number,
-): void => {
-  const reach = mouth * 2.6 + 34;
-  const count = CHARGE_MOTES + charge * 3;
+const paintInfall = (ctx: CanvasRenderingContext2D, mouth: number, charge: number, tSec: number, hue: number): void => {
+  const reach = mouth * 2.2 + 12;
+  const count = CHARGE_MOTES + charge * 2;
   const pull = CHARGE_PULL_SEC / (1 + 0.2 * charge);
   const wind = 2.2 + 0.25 * charge;
   ctx.strokeStyle = `hsl(${hue}, 90%, 80%)`;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 0.8;
   for (let i = 0; i < count; i++) {
     const seed = i * 2.399;
     const at = (k: number) => {
       const fall = k * k;
       const r = mouth + (reach - mouth) * (1 - fall);
       const a = seed + fall * wind + tSec * 0.7;
-      return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, fall };
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r, fall };
     };
     const k = (tSec / pull + i / count) % 1;
     const head = at(k);
     const tail = at(Math.max(0, k - 0.12));
-    const alpha = Math.sin(k * Math.PI) * (0.26 + 0.06 * charge);
-    drawGlow(ctx, head.x, head.y, 3 + 2.5 * head.fall, hue, alpha);
+    const alpha = Math.sin(k * Math.PI) * (0.18 + 0.05 * charge);
+    drawGlow(ctx, head.x, head.y, 2 + 1.5 * head.fall, hue, alpha);
     ctx.globalAlpha = alpha * 0.6;
     ctx.beginPath();
     ctx.moveTo(tail.x, tail.y);
     ctx.lineTo(head.x, head.y);
     ctx.stroke();
   }
+  ctx.globalAlpha = 1;
 };
 
-// One tilted ring per tier banked, each turning at its own rate, so the stack
-// reads like a gyroscope spinning up.
-const paintOrbits = (
-  ctx: CanvasRenderingContext2D, x: number, y: number, mouth: number, charge: number, tSec: number, tint: string,
+// One horizon: a ring at `r`, tilted to `spin` and squashed to `tilt` (1 =
+// face-on), its rim rippled by a three-lobed wobble of `wobble`.
+const strokeHorizon = (
+  ctx: CanvasRenderingContext2D, r: number, spin: number, tilt: number, wobble: number, tSec: number, style: string, width: number,
 ): void => {
-  for (let i = 1; i <= charge; i++) {
-    const spin = tSec * (1.1 + 0.5 * i) * (i % 2 ? 1 : -1) + i * 1.1;
-    const r = mouth * (1.35 + 0.28 * i);
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(spin);
-    ctx.scale(1, 0.42 + 0.12 * i);
-    ctx.lineWidth = 1.4;
-    strokeRing(ctx, 0, 0, r, `hsla(${tint}, 82%, ${(0.36 - 0.06 * i).toFixed(3)})`);
-    ctx.restore();
-  }
-};
-
-// The next tier's size as a faint ring, with an arc filling round it across the beat.
-const paintNextTierArc = (
-  ctx: CanvasRenderingContext2D, x: number, y: number, nextMouth: number, toNext: number, tint: string,
-): void => {
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 5]);
-  strokeRing(ctx, x, y, nextMouth, `hsla(${tint}, 80%, 0.14)`);
-  ctx.setLineDash([]);
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = `hsla(${tint}, 92%, ${(0.25 + 0.3 * toNext).toFixed(3)})`;
+  ctx.save();
+  ctx.rotate(spin);
+  ctx.scale(1, tilt);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = style;
   ctx.beginPath();
-  ctx.arc(x, y, nextMouth, -Math.PI / 2, -Math.PI / 2 + TAU * toNext);
+  if (wobble < 0.005) {
+    ctx.arc(0, 0, r, 0, TAU);
+  } else {
+    for (let s = 0; s <= 36; s++) {
+      const a = (s / 36) * TAU;
+      const rr = r * (1 + wobble * Math.cos(3 * a + tSec * 5));
+      if (s === 0) ctx.moveTo(rr, 0);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+  }
   ctx.stroke();
+  ctx.restore();
 };
 
-const paintTierUpShock = (
-  ctx: CanvasRenderingContext2D, x: number, y: number, mouth: number, since: number, tint: string,
+// Horizon i's orbit around a mouth of radius `mouth`.
+const horizonOrbit = (mouth: number, i: number): number => mouth * (1.18 + 0.14 * i);
+
+// The banked horizons, and the next one condensing in. `lock` (0..1) pulls
+// them all into one face-on limb — the full charge's beat.
+const paintHorizons = (
+  ctx: CanvasRenderingContext2D, mouth: number, charge: number, toNext: number, since: number, lock: number, tSec: number,
 ): void => {
-  const life = 0.3;
-  if (since >= life) return;
-  const k = since / life;
-  ctx.lineWidth = 2 * (1 - k) + 0.5;
-  strokeRing(ctx, x, y, mouth * (1 + 1.5 * Math.sqrt(k)), `hsla(${tint}, 90%, ${(0.45 * (1 - k) ** 2).toFixed(3)})`);
-  drawGlow(ctx, x, y, mouth * 1.8, 190, 0.25 * (1 - k) ** 2, true);
+  const pop = Math.max(0, 1 - since / 0.25);
+  for (let i = 1; i <= charge; i++) {
+    const wander = 1 - lock;
+    const spin = wander * (tSec * (0.6 + 0.35 * i) * (i % 2 ? 1 : -1) + i * 2.1);
+    const tilt = 1 - wander * (0.5 - 0.08 * i);
+    const fresh = i === charge ? pop : 0;
+    const alpha = 0.5 - 0.06 * i + 0.4 * fresh + 0.4 * lock;
+    strokeHorizon(ctx, horizonOrbit(mouth, i), spin, tilt, 0, tSec, `hsla(${tierTintOf(i)}, 82%, ${alpha.toFixed(3)})`, 0.9 + 0.8 * fresh);
+  }
+  if (charge >= WARP_MAX_CHARGE) return;
+  const next = charge + 1;
+  const k = toNext * toNext;
+  const r = horizonOrbit(mouth, next) * (1 + 1.3 * (1 - k));
+  const spin = tSec * 2.2 * (next % 2 ? 1 : -1) + next * 2.1;
+  strokeHorizon(ctx, r, spin, 0.55 + 0.3 * k, 0.12 * (1 - k), tSec, `hsla(${tierTintOf(next)}, 78%, ${(0.06 + 0.32 * k).toFixed(3)})`, 0.7);
+};
+
+// The split ripple a tier-up throws off: blue just inside, red just outside, like the shot's wake.
+const paintTierUpRipple = (ctx: CanvasRenderingContext2D, mouth: number, since: number, tint: string): void => {
+  if (since >= RIPPLE_SEC) return;
+  const k = since / RIPPLE_SEC;
+  const a = 0.5 * (1 - k) ** 2;
+  const r = mouth * (1.2 + 1.6 * Math.sqrt(k));
+  ctx.lineWidth = 1;
+  strokeRing(ctx, 0, 0, r * 0.94, `hsla(212, 95%, 70%, ${(a * 0.6).toFixed(3)})`);
+  strokeRing(ctx, 0, 0, r, `hsla(${tint}, 84%, ${a.toFixed(3)})`);
+  strokeRing(ctx, 0, 0, r * 1.06, `hsla(2, 95%, 64%, ${(a * 0.6).toFixed(3)})`);
 };
 
 export const renderWarpCharge = (ctx: CanvasRenderingContext2D, ship: Ship, beatTime: number, timeMs: number): void => {
-  if (!ship.alive || !ship.warpCannonActive || !ship.warpChargeActive) return;
+  if (!warpChargeShowing(ship)) return;
   const charge = warpChargeAt(ship, beatTime);
   const full = charge >= WARP_MAX_CHARGE;
   const toNext = warpChargeToNext(ship, beatTime);
   const since = warpSecondsSinceTierUp(ship, beatTime);
-  const base = warpPelletRadius(charge);
-  const next = warpPelletRadius(charge + 1);
   const tSec = timeMs * 0.001;
-  // Full charge throbs on the beat; otherwise it swells toward the next tier.
   const beatPhase = ((beatTime / BEAT_GRID) % 1 + 1) % 1;
-  const throb = full ? 0.04 * (1 - beatPhase) ** 3 : 0;
-  const mouth = (base + (next - base) * 0.2 * toNext * toNext) * (1 + 0.14 * mouthPop(since) + throb) * mouthBreath(tSec);
-  const muzzle = muzzleOf(ship);
-  const ahead = fromAngle(ship.heading, mouth * 1.15 + 8);
-  const x = muzzle.x + ahead.x;
-  const y = muzzle.y + ahead.y;
-  const tint = full ? "0, 0%" : OFF_BEAT_TINT;
-  const hue = full ? 200 : 185;
+  const lock = full ? (1 - beatPhase) ** 3 : 0;
+  // Grows across the hold, then springs the rest of its step in at the tier-up
+  // (and open from a pinhole on the press).
+  const level = charge - (1 - BULB_HOLD_SHARE) * (1 - springIn(since)) + BULB_HOLD_SHARE * toNext ** 1.5;
+  const mouth = bulbRadius(level) * (1 + 0.06 * lock) * mouthBreath(tSec);
+  const tint = tierTintOf(charge);
+  const hue = full ? 220 : TIER_HUE[charge];
 
   ctx.save();
+  ctx.translate(ship.pos.x, ship.pos.y);
+  ctx.rotate(ship.heading);
   ctx.globalCompositeOperation = "lighter";
-  drawGlow(ctx, x, y, mouth * (2.2 + 0.15 * charge), hue, 0.13 + 0.035 * charge);
-  paintInfall(ctx, x, y, mouth, charge, tSec, hue);
+  drawGlow(ctx, 0, 0, mouth * 2.4, hue, 0.1 + 0.035 * charge + 0.12 * lock);
+  paintInfall(ctx, mouth, charge, tSec, hue);
   ctx.restore();
 
-  renderBakedMouth(ctx, { x, y, radius: lensScaleForMouth(mouth), seed: 0, hueShift: 0 }, 1, null, tSec * (1.6 + 0.3 * charge));
+  renderBakedMouth(ctx, { x: ship.pos.x, y: ship.pos.y, radius: lensScaleForMouth(mouth), seed: 0, hueShift: 0 }, 1, null, tSec * (1.6 + 0.3 * charge));
 
   ctx.save();
+  ctx.translate(ship.pos.x, ship.pos.y);
+  ctx.rotate(ship.heading);
   ctx.globalCompositeOperation = "lighter";
-  ctx.lineWidth = Math.max(1.5, mouth * 0.3);
-  strokeRing(ctx, x, y, mouth * 1.08, `hsla(${tint}, 65%, ${(0.14 + 0.025 * charge).toFixed(3)})`);
-  ctx.lineWidth = Math.max(1, mouth * 0.09);
-  strokeRing(ctx, x, y, mouth, `hsla(${tint}, 90%, ${(0.75 + 0.1 * mouthPop(since)).toFixed(3)})`);
-  paintOrbits(ctx, x, y, mouth, charge, tSec, tint);
-  if (!full) paintNextTierArc(ctx, x, y, next, toNext, OFF_BEAT_TINT);
-  paintTierUpShock(ctx, x, y, mouth, since, tint);
+  ctx.lineWidth = Math.max(0.8, mouth * 0.14);
+  strokeRing(ctx, 0, 0, mouth, `hsla(${tint}, 88%, ${(0.8 + 0.2 * lock).toFixed(3)})`);
+  paintHorizons(ctx, mouth, charge, toNext, since, lock, tSec);
+  if (charge > 0) paintTierUpRipple(ctx, mouth, since, tint);
   ctx.restore();
 };
 
-// The held charge's chord (Sound.startWarpCharge) follows the trigger: it
-// starts on the press, sinks a rung each tier, and cuts on the release.
-// Audio only, read off the same clock as the render.
+// The held charge's drone (Sound.startWarpCharge) follows the trigger: it
+// starts on the press, climbs each tier, and cuts on the release. Audio only,
+// read off the same clock as the render.
 export const tickWarpChargeSound = (game: Game): void => {
   const { ship } = game;
   if (game.state !== "playing" || !ship.alive || !ship.warpCannonActive || !ship.warpChargeActive) {
     game.sound.stopWarpCharge();
     return;
   }
-  const tier = warpChargeAt(ship, game.perceivedBeatTime);
-  game.sound.startWarpCharge(tier);
-  game.sound.setWarpChargeTier(tier);
+  const beatTime = game.perceivedBeatTime;
+  const tier = warpChargeAt(ship, beatTime);
+  game.sound.startWarpCharge(tier, beatTime);
+  game.sound.setWarpChargeTier(tier, beatTime);
 };
 
 // ── The swallow ───────────────────────────────────────────────────────────────
