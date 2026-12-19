@@ -1,5 +1,31 @@
 [
   {
+    "id": "2026-12-19-42964ae",
+    "date": "2026-12-19",
+    "title": "Warp Cannon charges in your ship's core, on the beat",
+    "sections": [
+      {
+        "heading": "Fixed",
+        "items": [
+          "A Warp Cannon tap now sounds the instant you press, on the beat you timed, instead of a moment later when you let go.",
+          "Warp Cannon shots and swallows start with a crisp crack, so they land on the beat instead of blooming in late."
+        ]
+      },
+      {
+        "heading": "Changed",
+        "items": [
+          "Charging the Warp Cannon now grows the dark core in the middle of your ship, instead of a separate orb out past the nose — and it stays small, even fully charged.",
+          "The core swells smoothly as you hold, ringed by one tilted horizon per tier banked: count the rings to know your shot. At full charge they snap into line on every beat.",
+          "The charge sound is now an ominous sci-fi drone that climbs as you hold and takes its notes from whatever music is playing, so it sits in each track's harmony."
+        ]
+      }
+    ],
+    "commits": [
+      "42964ae",
+      "95aa086"
+    ]
+  },
+  {
     "id": "2026-11-29-dea35b6",
     "date": "2026-11-29",
     "title": "Bomb sight now shows where the mine settles",
