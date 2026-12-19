@@ -54,7 +54,7 @@ import { updateInkClouds } from "./inkCloud";
 import { resetStreak, streakWindowClosed } from "./streakBurst";
 import { updateWormholes, spawnWormhole, type Dive, type Wormhole } from "./wormhole";
 import { updateSwallows, tickWarpChargeSound } from "./warpCannon";
-import { warpVoiceKey, warpReleaseWasTap } from "./warpCharge";
+import { warpVoiceKey, warpReleaseWasTap, warpTapVoiceKey, warpChargeShowing } from "./warpCharge";
 import { updateWarpIns, releaseWarpedBodies } from "./warpReturn";
 import { tickWaveSkip, collapseSkipPortals } from "./waveSkip";
 import { tickPendingRhythmBonuses, flushPendingRhythmBonuses } from "./rhythmBonus";
@@ -854,6 +854,7 @@ const updatePlaying = (game: Game, dt: number) => {
   game.recorder?.captureShip(game.ship, game.input);
   game.replayPlayer?.checkShipAgainstRecording(game.ship);
   tickLaserShot(game, dt);
+  voiceWarpPress(game);
   tickWarpChargeSound(game);
   tickSuperLaserFire(game);
   const rawMusicDt = tickSlowMoTimer(game, dt);
@@ -1022,13 +1023,14 @@ const classifyNewBullets = (game: Game, firstNewIndex: number) => {
   //   press timed to the heard beat scores even when output latency makes it land
   //   late on the raw audio grid.
   const volley = game.bullets[firstNewIndex];
-  const tapBeatTime = warpTapPressedOnBeat(game, volley) ? game.ship.warpChargeStartBeatTime : null;
-  const firedOnBeat = tapBeatTime !== null || isInBeatWindow(game, game.perceivedBeatTime);
+  const tap = volley.warp && warpReleaseWasTap(game.ship, game.perceivedBeatTime);
+  const tapOnBeat = tap && warpPressOnBeat(game);
+  const firedOnBeat = tapOnBeat || isInBeatWindow(game, game.perceivedBeatTime);
   const count = game.bullets.length - firstNewIndex;
   // snapshot each ring's drift TIER (0 = unlocked; 1/2/3 = held tier). Uses game.beatTime — the
   //   same clock tickHoverLockState stamped hoverStartBeatTime on — so the tier is deterministic.
   const lockedSlots = game.ship.hoverDotRingStates.map(r => driftTierForRing(r, game.beatTime));
-  const voiceKey = warpVoiceKey(volley.warpCharge, tapBeatTime ?? game.perceivedBeatTime);
+  const voiceKey = tap ? warpTapVoiceKey(game.ship) : warpVoiceKey(volley.warpCharge, game.perceivedBeatTime);
   for (let i = firstNewIndex; i < game.bullets.length; i++) {
     game.bullets[i].firedAtBeatTime = game.perceivedBeatTime;
     game.bullets[i].driftLockedSlots = lockedSlots;
@@ -1042,7 +1044,9 @@ const classifyNewBullets = (game: Game, firstNewIndex: number) => {
   } else {
     registerOffBeatFire(game);
   }
-  playFireVoice(game, volley, firedOnBeat);
+  // A tap's voice already sounded on its press (voiceWarpPress) — unless
+  //   the press was off the beat and the release caught it, which earns the on-beat voice now.
+  if (!tap || (firedOnBeat && !tapOnBeat)) playFireVoice(game, volley, firedOnBeat);
 };
 
 // deeper fireBeat pluck reinforces "you nailed the beat"; ship no longer plays its own.
@@ -1059,10 +1063,22 @@ const playFireVoice = (game: Game, volley: Bullet, firedOnBeat: boolean) => {
   }
 };
 
-// A Warp Cannon tap fires on its release, a moment after the press the player
-// timed, so a tap pressed on the beat counts as on it.
-const warpTapPressedOnBeat = (game: Game, volley: Bullet): boolean =>
-  volley.warp && warpReleaseWasTap(game.ship, game.perceivedBeatTime) && isInBeatWindow(game, game.ship.warpChargeStartBeatTime);
+// Whether the Warp Cannon's current (or just-released) press landed in the beat window.
+const warpPressOnBeat = (game: Game): boolean => isInBeatWindow(game, game.ship.warpChargeStartBeatTime);
+
+// A Warp Cannon press sounds the tap's muzzle voice at once. A tap fires on its
+// release, a moment after the press the player timed to the beat, and a voice
+// held for the release lands that much late; sounded on the press, it lands
+// where they played it. A hold that outlasts the tap still sounds its own
+// voice on release (playFireVoice), so the press reads as the pellet tearing open
+// — and one cancelled without firing (a weapon swap) leaves only that.
+const voiceWarpPress = (game: Game) => {
+  const { ship } = game;
+  if (!warpChargeShowing(ship)) return;
+  if (game.warpPressVoicedAt === ship.warpChargeStartBeatTime) return;
+  game.warpPressVoicedAt = ship.warpChargeStartBeatTime;
+  game.sound.play(warpPressOnBeat(game) ? "fireWarpBeat" : "fireWarp", warpTapVoiceKey(ship));
+};
 
 // Bullet-only: tag the freshly-spawned projectiles with the live halo tier so
 // they fly boosted/super-boosted. The laser owns its own per-tier visuals, so

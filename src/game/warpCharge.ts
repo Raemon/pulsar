@@ -37,10 +37,6 @@ const beatsHeld = (ship: Ship, beatTime: number): number =>
 // Beats held at which each tier past 0 lands.
 const WARP_TIER_BEATS = [2, 4, 8];
 
-// Beats from reaching `tier` to the next one (0 once fully charged).
-export const warpTierSpanBeats = (tier: number): number =>
-  tier >= WARP_MAX_CHARGE ? 0 : WARP_TIER_BEATS[tier] - (tier === 0 ? 0 : WARP_TIER_BEATS[tier - 1]);
-
 // Tiers charged by `beatTime`.
 export const warpChargeAt = (ship: Ship, beatTime: number): number => {
   if (!ship.warpChargeActive) return 0;
@@ -84,6 +80,13 @@ export const warpVoiceKey = (tier: number, beatTime: number): number => {
   const beat = Math.round(beatTime / BEAT_GRID);
   return tier * WARP_CHORD_TONES + TONE_BY_BEAT[((beat % 4) + 4) % 4];
 };
+
+// A tap's voice key comes off its press, the edge the player timed and the
+// one its voice sounds on (gameUpdate.voiceWarpPress).
+export const warpTapVoiceKey = (ship: Ship): number => warpVoiceKey(0, ship.warpChargeStartBeatTime);
+
+// Whether the bulb is showing a charge in place of its loaded round.
+export const warpChargeShowing = (ship: Ship): boolean => ship.alive && ship.warpCannonActive && ship.warpChargeActive;
 
 // Drop a charge in progress without firing it: whenever the warp trigger
 // isn't the one handling fire (a swap to bomb or laser, a live mine, a

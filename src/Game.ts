@@ -309,6 +309,9 @@ export class Game implements HudElements {
   // Beat-grid audio cues awaiting their lookahead window (game/beatCues.ts).
   //   Audio-only — never checkpointed, never read by the sim.
   beatCues: BeatCue[] = [];
+  // The press (ship.warpChargeStartBeatTime) whose Warp Cannon tap voice has
+  //   sounded (gameUpdate.voiceWarpPress). Audio-only.
+  warpPressVoicedAt = NaN;
   // Which CORE_CONTROLS actions the player has pressed since the start-of-run
   //   controls hint opened; once all are used the hint dismisses.
   coreControlsUsed: CoreControlsUsed = emptyCoreControlsUsed();
