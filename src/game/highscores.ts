@@ -2,6 +2,7 @@ import type { Game } from "../Game";
 import { displayWave } from "./waveDirector";
 import { getIdToken, type PublicUser } from "./auth";
 import { REPLAY_FORMAT_VERSION } from "./replayFormat";
+import { base64ToBytes } from "./replayApi";
 
 export type HighscoreRow = {
   id: number;
@@ -145,16 +146,30 @@ export const fetchRecentScores = async (): Promise<HighscoreRow[]> => {
 //   The request names this build's replay format, because the server's window
 //   is bounded and has to be spent on runs this build can re-sim — most of the
 //   board, and all of its best rhythm, is in older formats.
-export const fetchReelCandidates = async (minCombo: number): Promise<HighscoreRow[]> => {
-  const res = await fetch(`/api/highscores?mode=reel&v=${REPLAY_FORMAT_VERSION}`, { method: "GET", cache: "no-store" });
+// The pool comes with one run's replay bytes already attached (the server draws
+//   it), so the reel's first clip needs no second round trip.
+export type ReelPool = { rows: HighscoreRow[]; first: { id: number; data: Uint8Array } | null };
+
+export const fetchReelCandidates = async (minCombo: number): Promise<ReelPool> => {
+  const res = await fetch(`/api/highscores?mode=reel&first=1&v=${REPLAY_FORMAT_VERSION}`, {
+    method: "GET",
+    cache: "no-store",
+    // The reel opens on a black veil, so a request that never settles would
+    //   hold the title screen dark; a timeout counts as a failed load instead.
+    signal: AbortSignal.timeout(5000),
+  });
   if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-  const body = (await res.json()) as { scores: HighscoreRow[] };
+  const body = (await res.json()) as { scores: HighscoreRow[]; first?: { id: number; data: string } };
   // The server's rhythm floor is coarse and the reel's is its own; the format
   //   is checked again so a server that predates ?v= can't hand over a replay
   //   that fails at decode.
-  return body.scores.filter(
+  const rows = body.scores.filter(
     (row) => row.replay_version === REPLAY_FORMAT_VERSION && row.max_combo >= minCombo,
   );
+  const first = body.first && rows.some((r) => r.id === body.first!.id)
+    ? { id: body.first.id, data: base64ToBytes(body.first.data) }
+    : null;
+  return { rows, first };
 };
 
 // Player-profile view: every run by one pilot, server-gathered as the top-50 in

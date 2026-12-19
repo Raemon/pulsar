@@ -1,5 +1,5 @@
 import type { Game } from "../Game";
-import { fetchReelCandidates, type HighscoreRow } from "./highscores";
+import { fetchReelCandidates, type HighscoreRow, type ReelPool } from "./highscores";
 import { fetchReplay } from "./replayApi";
 import { REPLAY_FORMAT_VERSION, decodeReplay, frameSecondsAfter, frameSecondsBefore, secondsBetweenFrames, type ReplayPayload } from "./replayFormat";
 import { ReplayPlayer } from "./replayPlayer";
@@ -48,9 +48,6 @@ const CLIP_FLOOR_SECONDS = 2.5;
 const CLIP_TAIL_SECONDS = 1.5;
 // Veil crossfade, matched by the #reel-veil CSS transition.
 const FADE_MS = 650;
-// Quiet beat on the plain title before the first clip, so a first-time visitor
-//   has read the title before the screen fades under them.
-const FIRST_CLIP_DELAY_MS = 4500;
 // Beat of plain title between clips when the next one isn't loaded yet.
 const IDLE_RETRY_MS = 1200;
 // Per-tick slice of the catch-up re-sim. Nothing but a static title is being
@@ -115,6 +112,9 @@ type TitleReel = {
   hud: { score: number; wave: number; lives: number } | null;
   loading: boolean;
   candidates: HighscoreRow[] | null;
+  // The opening run's replay bytes, delivered with the pool so the first clip
+  //   doesn't wait on a second fetch. Consumed by the first load.
+  opener: ReelPool["first"];
   recentIds: number[];
   // Runs that can't be shown: no chain worth cutting, or a chain too deep into
   //   the run for this machine to catch up to in time. Unlike recentIds these
@@ -157,6 +157,20 @@ const veilEl = (): HTMLElement | null => document.getElementById("reel-veil");
 const captionEl = (): HTMLElement | null => document.getElementById("reel-caption");
 
 const setVeilOpaque = (opaque: boolean) => veilEl()?.classList.toggle("opaque", opaque);
+const isVeilOpaque = (): boolean => veilEl()?.classList.contains("opaque") ?? false;
+
+// The reel opens on the veil: snapped opaque (no fade) the moment the title
+//   screen comes up, so the first clip's load and catch-up happen behind it and
+//   gameplay fades in as soon as it exists, rather than after a beat of plain
+//   title and a fade to black.
+const snapVeilOpaque = () => {
+  const veil = veilEl();
+  if (!veil) return;
+  veil.style.transition = "none";
+  veil.classList.add("opaque");
+  void veil.offsetWidth;
+  veil.style.transition = "";
+};
 
 // `reel-visible` is the backdrop's "gameplay is actually on screen" state: it
 //   re-balances the overlay for a moving background. It is NOT the inverse of
@@ -297,8 +311,10 @@ const loadNextClip = (game: Game) => {
   void (async () => {
     try {
       if (reel.candidates === null) {
-        reel.candidates = await fetchReelCandidates(MIN_COMBO);
+        const pool = await fetchReelCandidates(MIN_COMBO);
         if (!stillMine()) return;
+        reel.candidates = pool.rows;
+        reel.opener = pool.first;
         reelNote(
           reel.candidates.length > 0
             ? `${reel.candidates.length} run(s) to draw from.`
@@ -306,7 +322,11 @@ const loadNextClip = (game: Game) => {
               `(format v${REPLAY_FORMAT_VERSION}) and ${MIN_COMBO}+ rhythm — nothing to play.`,
         );
       }
-      const row = sampleCandidate(reel);
+      const opener = reel.opener;
+      reel.opener = null;
+      const row = opener
+        ? reel.candidates.find((r) => r.id === opener.id) ?? sampleCandidate(reel)
+        : sampleCandidate(reel);
       if (!row) {
         // Nothing left to draw: every candidate has been tried, and each either
         //   had no chain to cut or could not be caught up to. (An empty board
@@ -315,7 +335,8 @@ const loadNextClip = (game: Game) => {
         if (reel.candidates.length > 0) reelNote("every run on the board has been tried — stopping.");
         return;
       }
-      const clip = clipFromPayload(row, await decodeReplay(await fetchReplay(row.id)));
+      const bytes = opener?.id === row.id ? opener.data : await fetchReplay(row.id);
+      const clip = clipFromPayload(row, await decodeReplay(bytes));
       if (!stillMine()) return;
       if (!clip) {
         retireRun(reel, row.id);
@@ -380,7 +401,7 @@ export const startTitleReel = (game: Game) => {
   generationCounter += 1;
   game.titleReel = {
     phase: "idle",
-    until: performance.now() + FIRST_CLIP_DELAY_MS,
+    until: performance.now(),
     clip: null,
     next: null,
     seekMs: 0,
@@ -388,6 +409,7 @@ export const startTitleReel = (game: Game) => {
     hud: null,
     loading: false,
     candidates: null,
+    opener: null,
     recentIds: [],
     unusableIds: [],
     muted: false,
@@ -396,10 +418,18 @@ export const startTitleReel = (game: Game) => {
     stalled: false,
     generation: generationCounter,
   };
-  clearReelBackdrop();
+  setClipOnScreen(false);
+  snapVeilOpaque();
+  // The run-facing chrome (HUD) goes with it; releaseRunChrome hands it back if
+  //   the reel ends up with nothing to show.
+  document.body.classList.add("reel-active");
   hideCaption();
   loadNextClip(game);
 };
+
+// True while the veil is hiding a catch-up re-sim: nothing on the canvas is
+//   visible, so rendering it would only slow the seek down.
+export const reelHidesWorld = (game: Game): boolean => game.titleReel?.phase === "seeking";
 
 // Stop the reel and give everything it borrowed back: the viewer's audio
 //   setting, the live input, the canvas, and the title's own world in place of
@@ -553,7 +583,12 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
     // Nothing more is coming, so the plain title is the whole screen from here:
     //   it gets its HUD back rather than keeping it hidden for clips that won't
     //   arrive.
-    if (reel.stalled) { releaseRunChrome(game); return; }
+    if (reel.stalled) {
+      // Gave up before any clip played: lift the opening veil off the title.
+      if (isVeilOpaque()) clearReelBackdrop();
+      releaseRunChrome(game);
+      return;
+    }
     if (!reel.next) loadNextClip(game);
     if (now < reel.until || !reel.next) return;
     reel.clip = reel.next;
@@ -563,6 +598,8 @@ export const tickTitleReel = (game: Game, liveDt: number) => {
     //   hints) fades out with the first blackout and stays away until the reel
     //   stops, instead of flashing a stranger's score between clips.
     document.body.classList.add("reel-active");
+    // Already black (the reel's opening clip): no fade to wait for.
+    if (isVeilOpaque()) { beginClip(game, reel); return; }
     setVeilOpaque(true);
     reel.phase = "blackout";
     reel.until = now + FADE_MS;

@@ -321,6 +321,31 @@ const fetchReelRows = async (version: number): Promise<RowOut[]> => {
   return mapped;
 };
 
+// The reel's opening clip, bytes included, so the title screen can start
+//   playing after one round trip instead of two (pool, then replay). Drawn the
+//   way the client draws (weighted by peak rhythm) so the opener isn't always
+//   the board's top run (keep in step with sampleCandidate there). Best-effort:
+//   null when the pool is empty, the bytes have gone, or the read fails, and the
+//   client falls back to fetching the replay itself.
+const fetchReelOpener = async (rows: RowOut[]): Promise<{ id: number; data: string } | null> => {
+  if (rows.length === 0) return null;
+  let total = 0;
+  for (const row of rows) total += Math.max(1, row.max_combo);
+  let roll = Math.random() * total;
+  let pick = rows[rows.length - 1];
+  for (const row of rows) {
+    roll -= Math.max(1, row.max_combo);
+    if (roll <= 0) { pick = row; break; }
+  }
+  try {
+    const found = await prisma.highscore.findUnique({ where: { id: pick.id }, select: { replayData: true } });
+    return found?.replayData ? { id: pick.id, data: found.replayData } : null;
+  } catch (err) {
+    console.error("[highscores GET reel] opener read failed:", err);
+    return null;
+  }
+};
+
 // Player-profile view. The initial load (offset 0) gathers the top-N runs in
 //   each leaderboard category (score, rhythm, wave, and most-recent) and unions
 //   them by id: a pilot whose best-score run differs from their best-wave run
@@ -479,10 +504,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         res.status(400).json({ error: "v must be a replay format version" });
         return;
       }
+      const firstRaw = req.query.first;
+      const withFirst = (Array.isArray(firstRaw) ? firstRaw[0] : firstRaw) === "1";
       try {
         const rows = await fetchReelRows(version);
+        const first = withFirst ? await fetchReelOpener(rows) : null;
         setEdgeCache(res);
-        res.status(200).json({ scores: rows });
+        res.status(200).json(first ? { scores: rows, first } : { scores: rows });
       } catch (err) {
         console.error("[highscores GET reel] db read failed:", err);
         res.status(500).json({ error: "DB read failed" });
