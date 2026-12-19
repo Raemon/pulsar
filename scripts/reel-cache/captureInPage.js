@@ -7,17 +7,47 @@
 //   Values: number | string | boolean | null | { "#": id } (reference) |
 //           { "@": rootName } (a Game field that is not recorded, e.g. sound).
 //   Numbers are rounded to 2 decimals — this is for drawing, not simulating.
-async function captureInPage({ id, startFrame, seconds, skipRoots }) {
+//   Also returns the clip's soundtrack (base64 WAV, via the replay exporter's
+//   offline capture), opened `prerollFrames` early so loops are already
+//   sounding; `audioStart` is where the clip's first frame falls in it.
+async function captureInPage({ id, startFrame, seconds, skipRoots, prerollFrames }) {
   const g = window.__game;
   const A = await import("/src/game/replayApi.ts");
   const L = await import("/src/game/lifecycle.ts");
   const U = await import("/src/game/gameUpdate.ts");
+  const AC = await import("/src/game/audioCapture.ts");
+  const R = await import("/src/game/gameRender.ts");
   const bytes = await A.fetchReplay(id);
   await L.startReplay(g, bytes);
   if (g.replayPlayer) g.replayPlayer.logDivergences = false;
+  const audibleFrom = Math.max(0, startFrame - prerollFrames);
   g.replayFastForwarding = true;
-  for (let f = 0; f < startFrame; f++) if (!U.__stepReplayFrameForTest(g)) break;
+  for (let f = 0; f < audibleFrom; f++) if (!U.__stepReplayFrameForTest(g)) break;
   g.replayFastForwarding = false;
+
+  // Stepped as videoExport's runSimCapturePass does (copied: old commits lack a shared helper).
+  await g.sound.prewarmForExport();
+  const sampleRate = 48000;
+  const recorded = g.replayPlayer.payload.frames;
+  const AUDIO_HEADROOM_SEC = 2;
+  let spanSec = AUDIO_HEADROOM_SEC;
+  for (let i = audibleFrom; i < Math.min(recorded.length, startFrame); i++) spanSec += recorded[i][0];
+  const offline = new OfflineAudioContext(2, Math.ceil((spanSec + seconds + AUDIO_HEADROOM_SEC) * sampleRate), sampleRate);
+  const clock = new AC.ExportClock();
+  g.sound.beginExportCapture(new AC.CaptureAudioContext(offline, clock));
+  let audioAt = 0;
+  const step = async () => {
+    const dt = g.replayPlayer.peekFrameDt();
+    if (dt === null) return false;
+    clock.advanceTo(audioAt);
+    if (!U.__stepReplayFrameForTest(g)) return false;
+    R.renderGame(g);
+    for (let i = 0; i < 32; i++) await undefined; // settle async voice starts (SETTLE_HOPS)
+    audioAt += dt;
+    return true;
+  };
+  while (g.replayPlayer.position() < startFrame) if (!(await step())) break;
+  const audioStart = audioAt;
 
   const skip = new Set(skipRoots);
   const rootNames = Object.keys(g).filter((k) => !skip.has(k) && !k.endsWith("El") && typeof g[k] !== "function");
@@ -63,7 +93,9 @@ async function captureInPage({ id, startFrame, seconds, skipRoots }) {
 
   const shallow = (v, queue) => {
     const rec = {};
-    if (v instanceof Map) {
+    if (renderOwned.has(v)) {
+      rec.length = 0;
+    } else if (v instanceof Map) {
       let i = 0;
       for (const [k, val] of v) { rec[i++] = [encodeValue(k, queue), encodeValue(val, queue)]; }
       rec.length = i;
@@ -77,6 +109,7 @@ async function captureInPage({ id, startFrame, seconds, skipRoots }) {
       for (const k of Object.keys(v)) {
         if (frozen && known && frozen.includes(k)) continue;
         if (v === g.particles && k === "particles") continue;
+        if (RENDER_OWNED.includes(k) && v[k] && typeof v[k] === "object") renderOwned.add(v[k]);
         const e = encodeValue(v[k], queue);
         if (e !== undefined) rec[k] = e;
       }
@@ -87,6 +120,11 @@ async function captureInPage({ id, startFrame, seconds, skipRoots }) {
   // Fields that playback advances itself, so they are sent once, when the
   //   object is first seen, and never again.
   const LOCAL_FIELDS = { Trail: ["buf", "head", "count", "lastX", "lastY"] };
+  // Caches the renderer fills and reads back (frames are rendered for the
+  //   audio capture). Playback's own renderer refills them, so they are sent
+  //   empty rather than as a frame-by-frame copy.
+  const RENDER_OWNED = ["trajectoryTracks"];
+  const renderOwned = new WeakSet();
   // Particles: each is sent once, the frame it appears, with its state after
   //   that frame; playback integrates them with the dt the sim used.
   const seenParticles = new WeakSet();
@@ -149,12 +187,16 @@ async function captureInPage({ id, startFrame, seconds, skipRoots }) {
   captureFrame();
   combos.push(g.beatCombo);
   for (let elapsed = 0; elapsed < seconds; elapsed += lastDt) {
-    if (!U.__stepReplayFrameForTest(g)) break;
+    if (!(await step())) break;
     const pf = g.replayPlayer.payload.frames;
     lastDt = Math.round(pf[Math.min(g.replayPlayer.position(), pf.length) - 1][0] * 1e5) / 1e5;
     captureFrame();
     combos.push(g.beatCombo);
   }
   g.particles.update = realUpdate;
-  return { nodes, frames, w: g.w, h: g.h, combos };
+  g.sound.endExportCapture();
+  const wav = new Uint8Array(await AC.encodeWavBlob(await offline.startRendering()).arrayBuffer());
+  let audio = "";
+  for (let i = 0; i < wav.length; i += 0x8000) audio += String.fromCharCode.apply(null, wav.subarray(i, i + 0x8000));
+  return { nodes, frames, w: g.w, h: g.h, combos, audio: btoa(audio), audioStart, audioSeconds: audioAt - audioStart };
 }
