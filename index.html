@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Pulsar</title>
+    <script>
+      // The home screen opens on a cached clip of one of the top runs
+      //   (src/game/cachedReel.ts). Start fetching it now, alongside the app's
+      //   own scripts, so it is on hand the moment the title screen boots. The
+      //   reel skips gameplay for reduced motion and portrait windows, so they
+      //   don't pay for it either.
+      (function () {
+        var CLIPS = 5;
+        var reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reduced || innerWidth / innerHeight < 1.1) return;
+        var url = "/reel-cache/" + Math.floor(Math.random() * CLIPS) + ".json";
+        window.__reelCache = fetch(url).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+      })();
+    </script>
   </head>
   <body class="h-full w-full overflow-hidden bg-[#02030a] text-[#d8f3ff] font-sans select-none antialiased">
     <canvas id="stage"></canvas>
